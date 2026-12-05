@@ -182,12 +182,16 @@ impl Core {
         numbering: &crate::anime_db::ShowNumbering,
     ) -> Option<MediaFile> {
         let wanted = numbering.get(season, episode)?;
-        let holds = |file: &MediaFile, m: &crate::anime_db::MappedEpisode| {
-            ranking::anime_match(&parse_release(&file.name), &m.anime, m.season) == ranking::MatchKind::Exact
+        let layout = self.anime_layout(show_id, numbering).await.unwrap_or_default();
+        let releases: Vec<_> = videos.iter().map(|f| parse_release(&f.name)).collect();
+        let holds = |i: usize, m: &crate::anime_db::MappedEpisode| {
+            let file = &videos[i];
+            ranking::anime_match(&releases[i], &file.name, &m.anime, (m.season, m.episode), &layout)
+                == ranking::MatchKind::Exact
         };
         let matched = match videos {
             [only] => only.clone(),
-            _ => videos.iter().find(|f| holds(f, wanted))?.clone(),
+            _ => videos[(0..videos.len()).find(|i| holds(*i, wanted))?].clone(),
         };
 
         let mut batch: Vec<(u32, u32, String, usize)> = numbering
@@ -196,12 +200,12 @@ impl Core {
             .map(|(s, e)| (s, e, magnet_link.to_string(), matched.index))
             .collect();
         if videos.len() > 1 {
-            for file in videos.iter().filter(|f| f.index != matched.index) {
+            for (i, file) in videos.iter().enumerate().filter(|(_, f)| f.index != matched.index) {
                 batch.extend(
                     numbering
                         .episodes
                         .iter()
-                        .filter(|m| holds(file, m))
+                        .filter(|m| holds(i, m))
                         .map(|m| (m.season, m.episode, magnet_link.to_string(), file.index)),
                 );
             }

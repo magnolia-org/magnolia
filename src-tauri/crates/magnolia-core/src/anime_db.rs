@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::extensions::runtime::days_from_civil;
+use crate::search::release::normalize_name;
 use crate::Core;
 
 const ANILIST_URL: &str = "https://graphql.anilist.co";
@@ -106,15 +107,155 @@ fn strip_tags(name: &str) -> String {
     out.to_string()
 }
 
-/// places a tmdb episode in the show's anilist entries. episode counts walk the entries in
-/// airing order; an air date, when known, overrides that, since tmdb and anilist sometimes
-/// disagree on what counts as an episode.
-pub fn map_episode(entries: &[AnimeEntry], tmdb: &TmdbEpisode) -> Option<AnimeEpisode> {
+/// the entries that number episodes (tv, tv short, ona), in airing order.
+fn series(entries: &[AnimeEntry]) -> Vec<&AnimeEntry> {
     let mut series: Vec<&AnimeEntry> = entries
         .iter()
         .filter(|e| matches!(e.format.as_str(), "TV" | "TV_SHORT" | "ONA"))
         .collect();
     series.sort_by_key(|e| e.start.unwrap_or(i64::MAX));
+    series
+}
+
+/// words that say nothing about which entry a release is ("part", "hen", "the").
+const FILLER_WORDS: &[&str] = &[
+    "a", "an", "and", "the", "of", "in", "to", "no", "wa", "ga", "wo", "de", "ni", "part", "season", "hen", "arc",
+    "tv", "cour", "is",
+];
+
+/// one anilist entry as release names refer to it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EntryLayout {
+    /// episodes of the entries before this one
+    pub offset: u32,
+    pub episodes: Option<u32>,
+    /// words of the entry's names that the show's first entry lacks ("stardust", "egypt")
+    pub words: Vec<String>,
+}
+
+/// how a show's anilist entries and tmdb seasons line up, to read the numbers in a release
+/// name: tmdb's "S02E25", the entry's own "Egypt-hen - 01" or a count from a named entry
+/// ("Stardust Crusaders - 25").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShowLayout {
+    pub entries: Vec<EntryLayout>,
+    /// episode counts of tmdb's regular seasons
+    pub season_counts: HashMap<u32, u32>,
+}
+
+/// the lowercase words of a release name, tags in square brackets left out. some groups
+/// bracket the name itself ("[group][jojo's bizarre adventure: steel ball run][11]"), so
+/// with nothing left outside brackets every word counts.
+fn release_words(title: &str) -> Vec<String> {
+    let mut kept = String::new();
+    let mut depth = 0;
+    for c in title.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = (depth - 1).max(0),
+            _ if depth == 0 => kept.push(c),
+            _ => {}
+        }
+    }
+    let outside = normalize_name(&kept);
+    let words = if outside.split(' ').filter(|w| w.chars().any(|c| c.is_alphabetic())).count() >= 2 {
+        outside
+    } else {
+        normalize_name(title)
+    };
+    words.split(' ').map(String::from).collect()
+}
+
+impl ShowLayout {
+    pub fn new(entries: &[AnimeEntry], season_counts: HashMap<u32, u32>) -> Self {
+        let series = series(entries);
+        let names = |e: &AnimeEntry| -> Vec<String> {
+            std::iter::once(&e.title)
+                .chain(&e.english_title)
+                .chain(&e.synonyms)
+                .filter(|n| is_latin(n))
+                .flat_map(|n| normalize_name(n).split(' ').map(String::from).collect::<Vec<_>>())
+                .collect()
+        };
+        let franchise: Vec<String> = series.first().map(|e| names(e)).unwrap_or_default();
+        let mut offset = 0;
+        let mut layout = Vec::new();
+        for entry in &series {
+            let mut words: Vec<String> = names(entry)
+                .into_iter()
+                .filter(|w| !franchise.contains(w) && !FILLER_WORDS.contains(&w.as_str()))
+                .filter(|w| w.len() > 1 || w.chars().all(|c| c.is_ascii_digit()))
+                .collect();
+            words.sort();
+            words.dedup();
+            layout.push(EntryLayout { offset, episodes: entry.episodes, words });
+            offset += entry.episodes.unwrap_or(0);
+        }
+        Self { entries: layout, season_counts }
+    }
+
+    /// the entry a release name names, by the most of its own words; the first entry when
+    /// it names none. numbers ("part 2") only break ties, since "season 4" names no entry. a
+    /// tie goes to the entry with fewer words, so "stardust crusaders - 25" is the first
+    /// stardust crusaders entry, not its egypt sequel.
+    pub fn named_entry(&self, title: &str) -> usize {
+        let words = release_words(title);
+        let mut best = (0, 0, usize::MAX);
+        for (k, entry) in self.entries.iter().enumerate() {
+            let score: usize = entry
+                .words
+                .iter()
+                .filter(|w| words.contains(w))
+                .map(|w| if w.chars().all(|c| c.is_ascii_digit()) { 1 } else { 100 })
+                .sum();
+            if score < 100 {
+                continue;
+            }
+            if score > best.1 || (score == best.1 && entry.words.len() < best.2) {
+                best = (k, score, entry.words.len());
+            }
+        }
+        best.0
+    }
+
+    /// whether one entry continues the other under a longer name (egypt-hen and stardust
+    /// crusaders), so naming one doesn't rule the other out.
+    pub fn related(&self, a: usize, b: usize) -> bool {
+        let (Some(a), Some(b)) = (self.entries.get(a), self.entries.get(b)) else { return true };
+        a.words.iter().all(|w| b.words.contains(w)) || b.words.iter().all(|w| a.words.contains(w))
+    }
+
+    pub fn offset(&self, entry: usize) -> u32 {
+        self.entries.get(entry).map_or(0, |e| e.offset)
+    }
+
+    pub fn has_tmdb_season(&self, season: u32) -> bool {
+        self.season_counts.contains_key(&season)
+    }
+
+    /// whether tmdb has episode `episode` of season `season`.
+    pub fn has_tmdb_episode(&self, season: u32, episode: u32) -> bool {
+        self.season_counts.get(&season).is_some_and(|n| episode >= 1 && episode <= *n)
+    }
+
+    /// the entry a tmdb episode falls in, counting episodes from the first season.
+    pub fn entry_of_tmdb(&self, season: u32, episode: u32) -> usize {
+        let before: u32 = self
+            .season_counts
+            .iter()
+            .filter(|(s, _)| **s >= 1 && **s < season)
+            .map(|(_, n)| *n)
+            .sum();
+        let absolute = before + episode;
+        self.entries.iter().rposition(|e| e.offset < absolute).unwrap_or(0)
+    }
+}
+
+/// places a tmdb episode in the show's anilist entries. episode counts walk the entries in
+/// airing order; an air date, when known, overrides that, since tmdb and anilist sometimes
+/// disagree on what counts as an episode.
+pub fn map_episode(entries: &[AnimeEntry], tmdb: &TmdbEpisode) -> Option<AnimeEpisode> {
+    let series = series(entries);
     let first = *series.first()?;
 
     let offset_of = |k: usize| -> Option<u32> { series[..k].iter().map(|e| e.episodes).sum() };
@@ -205,6 +346,16 @@ pub struct ShowNumbering {
 }
 
 impl ShowNumbering {
+    /// episode counts of tmdb's regular seasons, as far as the numbering has seen them.
+    pub fn season_counts(&self) -> HashMap<u32, u32> {
+        let mut counts: HashMap<u32, u32> = HashMap::new();
+        for m in &self.episodes {
+            let count = counts.entry(m.season).or_default();
+            *count = (*count).max(m.episode);
+        }
+        counts
+    }
+
     pub fn get(&self, season: u32, episode: u32) -> Option<&MappedEpisode> {
         self.episodes.iter().find(|m| m.season == season && m.episode == episode)
     }
@@ -268,8 +419,9 @@ pub fn number_show(entries: &[AnimeEntry], episodes: &[TmdbEpisodeDate]) -> Show
 }
 
 /// anilist's schedule is often incomplete for a season released at once (one node for the
-/// premiere), so every tmdb episode of that day lands on it. when tmdb and anilist agree on
-/// how many episodes the entry has nothing is split, so such a run counts on from its first.
+/// premiere), and tmdb sometimes dates an episode by a later drop, so air dates can pile
+/// episodes onto one number or swap them. when tmdb and anilist agree on how many episodes
+/// an entry has nothing is split, so its episodes simply count up in tmdb's order.
 fn spread_schedule_gaps(entries: &[AnimeEntry], numbering: &mut ShowNumbering) {
     let mut by_entry: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, m) in numbering.episodes.iter().enumerate() {
@@ -280,14 +432,11 @@ fn spread_schedule_gaps(entries: &[AnimeEntry], numbering: &mut ShowNumbering) {
         if total != Some(indices.len() as u32) {
             continue;
         }
-        let mut run = 0;
-        for pair in 1..indices.len() {
-            let (prev, this) = (indices[pair - 1], indices[pair]);
-            let same = numbering.episodes[this].anime.episode + run == numbering.episodes[prev].anime.episode;
-            run = if same { run + 1 } else { 0 };
-            let anime = &mut numbering.episodes[this].anime;
-            anime.episode += run;
-            anime.absolute_episode += run;
+        for (n, i) in indices.into_iter().enumerate() {
+            let anime = &mut numbering.episodes[i].anime;
+            let offset = anime.absolute_episode.saturating_sub(anime.episode);
+            anime.episode = n as u32 + 1;
+            anime.absolute_episode = offset + anime.episode;
         }
     }
 }
@@ -534,12 +683,25 @@ impl Core {
         }
     }
 
-    /// where a tmdb episode of an anime falls in anilist's numbering.
-    pub async fn anime_episode(&self, tmdb_id: u32, tmdb: &TmdbEpisode) -> Option<AnimeEpisode> {
+    /// where a tmdb episode of an anime falls in anilist's numbering, and the show's layout
+    /// to read release names with.
+    pub async fn anime_episode(&self, tmdb_id: u32, tmdb: &TmdbEpisode) -> Option<(AnimeEpisode, ShowLayout)> {
         let entries = self.anime_entries(tmdb_id).await?;
         // the show's saved numbering has seen every episode, so it knows what one alone can't
-        let saved = self.anime_db.numbering(tmdb_id).and_then(|n| n.get(tmdb.season, tmdb.episode).cloned());
-        saved.map(|m| m.anime).or_else(|| map_episode(&entries, tmdb))
+        let saved = self.anime_db.numbering(tmdb_id);
+        let mut counts = saved.as_ref().map(|n| n.season_counts()).unwrap_or_default();
+        counts.extend(tmdb.season_episode_counts.iter().filter(|(s, _)| **s >= 1));
+        let episode = saved
+            .and_then(|n| n.get(tmdb.season, tmdb.episode).cloned())
+            .map(|m| m.anime)
+            .or_else(|| map_episode(&entries, tmdb))?;
+        Some((episode, ShowLayout::new(&entries, counts)))
+    }
+
+    /// the layout of an anime whose numbering was saved, for picking files out of a pack.
+    pub async fn anime_layout(&self, tmdb_id: u32, numbering: &ShowNumbering) -> Option<ShowLayout> {
+        let entries = self.anime_entries(tmdb_id).await?;
+        Some(ShowLayout::new(&entries, numbering.season_counts()))
     }
 
     /// the tmdb episodes that air as one with this one (split anime episodes share a file
@@ -579,7 +741,7 @@ impl Core {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn entry(id: u32, title: &str, episodes: Option<u32>, start: &str) -> AnimeEntry {
@@ -591,6 +753,108 @@ mod tests {
             start: parse_ymd(start),
             ..Default::default()
         }
+    }
+
+    fn named(id: u32, title: &str, english: &str, synonyms: &[&str], episodes: u32, start: &str) -> AnimeEntry {
+        AnimeEntry {
+            english_title: Some(english.into()),
+            synonyms: synonyms.iter().map(|s| s.to_string()).collect(),
+            ..entry(id, title, Some(episodes), start)
+        }
+    }
+
+    /// jojo as anilist lists it: tmdb's second season is two entries, stardust crusaders
+    /// and its egypt sequel.
+    pub(crate) fn jojo() -> Vec<AnimeEntry> {
+        vec![
+            named(14719, "JoJo no Kimyou na Bouken (TV)", "JoJo's Bizarre Adventure (TV)",
+                &["JoJo's Bizarre Adventure: Phantom Blood", "Le bizzarre avventure di JoJo (2012)", "JJBA"], 26, "2012-10-06"),
+            named(20474, "JoJo no Kimyou na Bouken: Stardust Crusaders", "JoJo's Bizarre Adventure: Stardust Crusaders",
+                &["JoJo's Bizarre Adventure Part 3: Stardust Crusaders", "Le bizzarre avventure di JoJo: Stardust Crusaders"], 24, "2014-04-05"),
+            named(20799, "JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt-hen",
+                "JoJo's Bizarre Adventure: Stardust Crusaders - Battle in Egypt",
+                &["JoJo no Kimyou na Bouken: Stardust Crusaders 2nd Season", "JoJo's Bizarre Adventure Part 3: Stardust Crusaders - Battle in Egypt",
+                  "JoJo's Bizarre Adventure: Stardust Crusaders - Egypt Arc"], 24, "2015-01-11"),
+            named(21450, "JoJo no Kimyou na Bouken: Diamond wa Kudakenai", "JoJo's Bizarre Adventure: Diamond is Unbreakable",
+                &["JoJo's Bizarre Adventure Part 4: Diamond is Unbreakable"], 39, "2016-04-02"),
+            named(102883, "JoJo no Kimyou na Bouken: Ougon no Kaze", "JoJo's Bizarre Adventure: Golden Wind",
+                &["JoJo's Bizarre Adventure Part 5", "JoJo's Bizarre Adventure: Vento Aureo"], 39, "2018-10-06"),
+            named(131942, "JoJo no Kimyou na Bouken: Stone Ocean", "JoJo's Bizarre Adventure: STONE OCEAN",
+                &["JoJo's Bizarre Adventure Part 6"], 12, "2021-12-01"),
+            named(146722, "JoJo no Kimyou na Bouken: Stone Ocean Part 2", "JoJo's Bizarre Adventure: STONE OCEAN Part 2",
+                &["JoJo's Bizarre Adventure Part 6 (Part 2)", "JoJo's Bizarre Adventure: STONE OCEAN The Final Episodes"], 26, "2022-09-01"),
+            named(190327, "JoJo no Kimyou na Bouken: Steel Ball Run - 1st STAGE", "STEEL BALL RUN JoJo's Bizarre Adventure 1st STAGE",
+                &["JoJo's Bizarre Adventure: Part 7–Steel Ball Run", "SBR"], 1, "2026-03-19"),
+        ]
+    }
+
+    pub(crate) fn jojo_counts() -> HashMap<u32, u32> {
+        HashMap::from([(1, 26), (2, 48), (3, 39), (4, 39), (5, 38)])
+    }
+
+    #[test]
+    fn release_names_point_at_entries() {
+        let layout = ShowLayout::new(&jojo(), jojo_counts());
+        let named = |t: &str| layout.named_entry(t);
+        assert_eq!(named("[Erai-raws] JoJo no Kimyou na Bouken (TV) - 01 ~ 26 [1080p]"), 0);
+        assert_eq!(named("JoJo's Bizarre Adventure (2012) S02E25.mkv"), 0);
+        assert_eq!(named("JoJo's Bizarre Adventure Season 4 - 05"), 0);
+        assert_eq!(named("[HorribleSubs] JoJo's Bizarre Adventure - Stardust Crusaders - 25 [720p].mkv"), 1);
+        assert_eq!(named("JoJo's Bizarre Adventure - Stardust Crusaders Egypt Arc - 01"), 2);
+        assert_eq!(named("JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt-hen - 01"), 2);
+        assert_eq!(named("[Group] JoJo - Diamond is Unbreakable - 05 [Golden Rip]"), 3);
+        assert_eq!(named("JoJo's Bizarre Adventure - Stone Ocean - 13"), 5);
+        assert_eq!(named("JoJo's Bizarre Adventure - Stone Ocean Part 2 - 01"), 6);
+        assert_eq!(
+            named("【悠哈璃羽字幕社】[JOJO的奇妙冒险 飙马野郎/JoJo's Bizarre Adventure: Steel Ball Run][11][1080p HEVC][CHS_JP]"),
+            7
+        );
+        assert!(layout.related(1, 2));
+        assert!(!layout.related(3, 2));
+        assert_eq!(layout.offset(2), 50);
+        assert_eq!(layout.entry_of_tmdb(2, 24), 1);
+        assert_eq!(layout.entry_of_tmdb(2, 25), 2);
+        assert_eq!(layout.entry_of_tmdb(3, 1), 3);
+    }
+
+    #[test]
+    fn tmdb_seasons_split_across_entries() {
+        let episodes: Vec<_> = jojo_counts()
+            .into_iter()
+            .flat_map(|(s, n)| (1..=n).map(move |e| TmdbEpisodeDate { season: s, episode: e, air_date: None }))
+            .collect();
+        let numbering = number_show(&jojo(), &episodes);
+        let at = |s, e| {
+            let m = &numbering.get(s, e).unwrap().anime;
+            (m.season, m.episode, m.absolute_episode)
+        };
+        assert_eq!(at(2, 24), (2, 24, 50));
+        assert_eq!(at(2, 25), (3, 1, 51));
+        assert_eq!(at(3, 1), (4, 1, 75));
+        assert_eq!(at(5, 13), (7, 1, 165));
+    }
+
+    #[test]
+    fn stray_air_dates_do_not_reorder_a_matching_entry() {
+        // tmdb dates one stone ocean episode by a later netflix drop, which anilist's lone
+        // schedule node lands on another episode's number
+        let mut entries = jojo();
+        entries[6].schedule = vec![(13, parse_ymd("2022-12-01").unwrap())];
+        let mut counts: Vec<_> = jojo_counts().into_iter().collect();
+        counts.sort();
+        let episodes: Vec<_> = counts
+            .into_iter()
+            .flat_map(|(s, n)| (1..=n).map(move |e| (s, e)))
+            .map(|(season, e)| TmdbEpisodeDate {
+                season,
+                episode: e,
+                air_date: (season == 5)
+                    .then(|| if e == 21 { "2022-12-01" } else if e > 12 { "2022-09-01" } else { "2021-12-01" }.into()),
+            })
+            .collect();
+        let numbering = number_show(&entries, &episodes);
+        let numbers: Vec<u32> = (13..=38).map(|e| numbering.get(5, e).unwrap().anime.episode).collect();
+        assert_eq!(numbers, (1..=26).collect::<Vec<u32>>());
     }
 
     fn frieren() -> Vec<AnimeEntry> {

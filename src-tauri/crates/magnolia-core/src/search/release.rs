@@ -140,7 +140,7 @@ fn patterns() -> &'static Patterns {
             re(r"(?i)\bSeasons?[\s.]*(\d{1,2})[\s.]*(?:-|~|&|\+|to|and)[\s.]*(?:Season[\s.]*)?(\d{1,2})\b"),
             re(r"(?i)\bS(\d{1,2})-(\d{1,2})\b"),
         ],
-        episode_se: re(r"(?i)\bS(\d{1,2})[\s.]?E(\d{1,4})(?:v\d)?(?:[\s.]?(?:-|~|E|-E)[\s.]?E?(\d{1,4}))?\b"),
+        episode_se: re(r"(?i)\bS(\d{1,2})(?:[\s.]?|\s-\s)E(\d{1,4})(?:v\d)?(?:[\s.]?(?:-|~|E|-E)[\s.]?E?(\d{1,4}))?\b"),
         episode_x: re(r"\b(\d{1,2})x(\d{2,3})\b"),
         season: [
             re(r"(?i)\bS(\d{1,2})(?:v\d+)?\b"),
@@ -709,6 +709,10 @@ mod tests {
         assert_eq!(r.audio_codec.as_deref(), Some("DD+"));
         assert_eq!(r.audio_channels.as_deref(), Some("5.1"));
         assert_eq!(r.group.as_deref(), Some("XEBEC"));
+
+        // reaktor spaces the season from the episode
+        let r = parse_release("[Reaktor] JoJo's Bizarre Adventure - Stardust Crusaders S02 - E23 [1080p][x265][10-bit].mkv");
+        assert_eq!((r.season, r.episode, r.scope), (Some(2), Some(23), Scope::Episode));
     }
 
     #[test]

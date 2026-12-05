@@ -5,8 +5,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
-use super::release::{normalize_name, release_name, ReleaseInfo, Scope};
-use crate::anime_db::AnimeEpisode;
+use super::release::{normalize_name, release_name, ReleaseInfo, Scope, Subtitles};
+use crate::anime_db::{AnimeEpisode, ShowLayout};
 use super::SearchResult;
 
 /// what the results are being ranked for.
@@ -23,6 +23,8 @@ pub struct RankContext {
     pub alt_titles: Vec<String>,
     /// where the episode falls in anilist's numbering, for anime
     pub anime: Option<AnimeEpisode>,
+    /// how the anime's entries and tmdb seasons line up
+    pub anime_layout: ShowLayout,
 }
 
 /// how a result relates to the requested movie or episode.
@@ -95,45 +97,81 @@ pub fn episode_match(info: &ReleaseInfo, season: u32, episode: u32) -> MatchKind
     }
 }
 
-fn match_rank(kind: MatchKind) -> u8 {
-    match kind {
-        MatchKind::Exact => 3,
-        MatchKind::Pack => 2,
-        MatchKind::Unknown => 1,
-        MatchKind::Mismatch => 0,
-    }
+/// how the numbers in an anime release count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Numbering {
+    /// tmdb's seasons and episodes
+    Tmdb(u32),
+    /// counted on from this many episodes into the show's anilist entries
+    From(u32),
 }
 
-/// how a release relates to an anime episode in anilist's numbering: the entry's own season
-/// and episode ("2nd season - 05"), or the episode counted from the start ("- 33").
-pub fn anime_match(info: &ReleaseInfo, anime: &AnimeEpisode, tmdb_season: u32) -> MatchKind {
-    // a release without a season number counts from the first entry
-    let season_ok = |s: Option<u32>| match s {
-        Some(s) => s == anime.season || s == tmdb_season,
-        None => anime.season == 1,
-    };
-    let in_range = |n: u32| within(n, info.episode, info.episode_end);
-    match info.scope {
-        Scope::Episode => match info.episode {
-            Some(e) if e == anime.absolute_episode && info.season.is_none() => MatchKind::Exact,
-            Some(e) if e == anime.episode && season_ok(info.season) => MatchKind::Exact,
-            _ => MatchKind::Mismatch,
-        },
-        Scope::Episodes => {
-            if (info.season.is_none() && in_range(anime.absolute_episode))
-                || (season_ok(info.season) && in_range(anime.episode))
-            {
-                MatchKind::Pack
-            } else {
-                MatchKind::Mismatch
+/// reads a release's season and episodes ("S02E25", "S2 - 05", "Egypt-hen - 01"). a season
+/// tmdb has is taken as tmdb's, then as the index of an anilist entry; otherwise, or when
+/// the name says it is another entry, episodes count from the start of the entry it names.
+fn read_numbering(season: Option<u32>, first: u32, last: u32, named: usize, layout: &ShowLayout) -> Numbering {
+    if let Some(s) = season {
+        let names_it = |entry: usize| named == 0 || named == entry;
+        if layout.has_tmdb_episode(s, last) && names_it(layout.entry_of_tmdb(s, first)) {
+            return Numbering::Tmdb(s);
+        }
+        let k = s.saturating_sub(1) as usize;
+        if let Some(entry) = layout.entries.get(k).filter(|_| s >= 1 && names_it(k)) {
+            if entry.episodes.map_or(true, |n| last <= n) {
+                return Numbering::From(entry.offset);
             }
         }
-        Scope::Season if season_ok(info.season) => MatchKind::Pack,
-        Scope::Season if info.season.is_none() => MatchKind::Unknown,
-        Scope::Season => MatchKind::Mismatch,
-        Scope::Seasons if within(anime.season, info.season, info.season_end) => MatchKind::Pack,
-        Scope::Seasons => MatchKind::Mismatch,
+    }
+    Numbering::From(layout.offset(named))
+}
+
+/// how an anime release relates to tmdb episode `tmdb` (season, episode), which anilist
+/// numbers as `anime`. fansubs number by tmdb ("S02E25"), by anilist entry ("Egypt-hen - 01",
+/// "S2 - 05"), from the start of the show ("- 51") or on from an earlier entry they name
+/// ("Stardust Crusaders - 25"), and a release has to be read one way throughout.
+pub fn anime_match(info: &ReleaseInfo, title: &str, anime: &AnimeEpisode, tmdb: (u32, u32), layout: &ShowLayout) -> MatchKind {
+    let wanted = anime.season.saturating_sub(1) as usize;
+    let named = layout.named_entry(title);
+    // a name that points at an unrelated entry (diamond is unbreakable for an egypt-hen
+    // episode) rules the release out whatever its numbers say
+    let elsewhere = named != wanted && named != 0 && !layout.related(named, wanted);
+    let holds = |hit: bool, kind: MatchKind| if hit { kind } else { MatchKind::Mismatch };
+    match info.scope {
+        Scope::Episode | Scope::Episodes => {
+            let Some(first) = info.episode else { return MatchKind::Unknown };
+            let last = info.episode_end.filter(|e| *e >= first).unwrap_or(first);
+            let kind = if info.scope == Scope::Episode { MatchKind::Exact } else { MatchKind::Pack };
+            match read_numbering(info.season, first, last, named, layout) {
+                Numbering::Tmdb(s) => holds(s == tmdb.0 && (first..=last).contains(&tmdb.1), kind),
+                Numbering::From(offset) => {
+                    holds((offset + first..=offset + last).contains(&anime.absolute_episode), kind)
+                }
+            }
+        }
+        _ if elsewhere => MatchKind::Mismatch,
+        Scope::Season => match info.season {
+            Some(s) if layout.has_tmdb_season(s) || layout.entries.is_empty() => {
+                if s != tmdb.0 {
+                    MatchKind::Mismatch
+                } else if named == 0 || named == wanted {
+                    MatchKind::Pack
+                } else {
+                    // "stardust crusaders S02" may stop where egypt-hen starts
+                    MatchKind::Unknown
+                }
+            }
+            Some(s) => holds(s as usize == wanted + 1, MatchKind::Pack),
+            None if named == wanted => MatchKind::Pack,
+            None => MatchKind::Unknown,
+        },
+        Scope::Seasons => {
+            let tmdb_seasons = info.season.is_some_and(|s| layout.has_tmdb_season(s))
+                && info.season_end.map_or(true, |s| layout.has_tmdb_season(s));
+            let season = if tmdb_seasons || layout.entries.is_empty() { tmdb.0 } else { anime.season };
+            holds(within(season, info.season, info.season_end), MatchKind::Pack)
+        }
         Scope::Complete => MatchKind::Pack,
+        Scope::Unknown if named != 0 && named == wanted => MatchKind::Pack,
         Scope::Unknown => MatchKind::Unknown,
     }
 }
@@ -217,14 +255,11 @@ pub fn rank_result(r: &mut SearchResult, ctx: &RankContext) {
     } else {
         match (ctx.season.filter(|s| *s > 0), ctx.episode.filter(|e| *e > 0)) {
             (Some(s), Some(e)) => {
-                let tmdb = episode_match(&r.release, s, e);
-                // anime releases follow anilist's numbering, western ones tmdb's; either counts
+                // anime releases are read in tmdb's or anilist's numbering, whichever the name
+                // follows, which already covers what a plain tmdb reading would say
                 match &ctx.anime {
-                    Some(anime) => {
-                        let by_anime = anime_match(&r.release, anime, s);
-                        if match_rank(by_anime) >= match_rank(tmdb) { by_anime } else { tmdb }
-                    }
-                    None => tmdb,
+                    Some(anime) => anime_match(&r.release, &r.title, anime, (s, e), &ctx.anime_layout),
+                    None => episode_match(&r.release, s, e),
                 }
             }
             _ => MatchKind::Unknown,
@@ -246,6 +281,8 @@ pub fn rank_result(r: &mut SearchResult, ctx: &RankContext) {
     let mut score = (1.0 + r.seeds as f64).ln() * 12.0 + (1.0 + r.peers as f64).ln() * 3.0;
     score += match r.match_kind {
         MatchKind::Exact => 40.0,
+        // an anime batch of the part holds the whole run, played and tracked file by file
+        MatchKind::Pack if ctx.is_anime && r.release.scope != Scope::Complete => 46.0,
         MatchKind::Pack if r.release.scope == Scope::Complete => 28.0,
         MatchKind::Pack => 32.0,
         MatchKind::Unknown => 0.0,
@@ -256,6 +293,10 @@ pub fn rank_result(r: &mut SearchResult, ctx: &RankContext) {
     score -= (1.0 - r.title_score) * title_weight;
     if r.release.low_quality {
         score -= 80.0;
+    }
+    // raws and subtitles in another language are rarely what an anime search is after
+    if ctx.is_anime && matches!(r.release.subtitles, Some(Subtitles::Foreign | Subtitles::None)) {
+        score -= 20.0;
     }
     if r.release.upscaled {
         score -= 10.0;
@@ -370,6 +411,125 @@ mod tests {
         assert!(healthy.relevance > pack.relevance);
     }
 
+    fn jojo_ctx(season: u32, episode: u32) -> RankContext {
+        use crate::anime_db::tests::{jojo, jojo_counts};
+        let entries = jojo();
+        let layout = ShowLayout::new(&entries, jojo_counts());
+        let tmdb = crate::anime_db::TmdbEpisode {
+            season,
+            episode,
+            season_episode_counts: jojo_counts(),
+            air_date: None,
+        };
+        RankContext {
+            title: normalize_name("JoJo's Bizarre Adventure"),
+            alt_titles: vec![normalize_name("JoJo no Kimyou na Bouken")],
+            is_anime: true,
+            season: Some(season),
+            episode: Some(episode),
+            anime: crate::anime_db::map_episode(&entries, &tmdb),
+            anime_layout: layout,
+            ..Default::default()
+        }
+    }
+
+    fn kind_for(ctx: &RankContext, title: &str) -> MatchKind {
+        let mut r = result(title, 10, "1 GB");
+        rank_result(&mut r, ctx);
+        r.match_kind
+    }
+
+    #[test]
+    fn jojo_second_season_is_read_one_numbering_at_a_time() {
+        // tmdb s02e25 is the first episode of anilist's egypt-hen entry
+        let ctx = jojo_ctx(2, 25);
+        let kind = |t: &str| kind_for(&ctx, t);
+        assert_eq!(kind("JoJo's Bizarre Adventure (2012) S02E25.mkv"), MatchKind::Exact);
+        assert_eq!(kind("[Erai-raws] JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt-hen - 01 [1080p]"), MatchKind::Exact);
+        assert_eq!(kind("[HorribleSubs] JoJo's Bizarre Adventure - Stardust Crusaders - 25 [720p].mkv"), MatchKind::Exact);
+        assert_eq!(kind("[Group] JoJo no Kimyou na Bouken - 51 [1080p]"), MatchKind::Exact);
+        assert_eq!(kind("[Group] JoJo's Bizarre Adventure - Stardust Crusaders - Egypt Arc S02 - E01"), MatchKind::Exact);
+        // diamond is unbreakable's first episode, by tmdb or by name
+        assert_eq!(kind("JoJo's Bizarre Adventure (2012) S03E01.mkv"), MatchKind::Mismatch);
+        assert_eq!(kind("[Erai-raws] JoJo no Kimyou na Bouken: Diamond wa Kudakenai - 01 [1080p]"), MatchKind::Mismatch);
+        assert_eq!(kind("JoJo's Bizarre Adventure (2012) S02E01.mkv"), MatchKind::Mismatch);
+        assert_eq!(kind("[Reaktor] JoJo's Bizarre Adventure - Stardust Crusaders S02 - E01 [1080p][x265][10-bit].mkv"), MatchKind::Mismatch);
+        assert_eq!(kind("[Erai-raws] JoJo no Kimyou na Bouken (TV) - 01 ~ 26 [1080p][Multiple Subtitle]"), MatchKind::Mismatch);
+        assert_eq!(kind("[Group] JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt-hen (01-24) [BD]"), MatchKind::Pack);
+        assert_eq!(kind("[Group] JoJo's Bizarre Adventure S02 [1080p]"), MatchKind::Pack);
+        // reaktor's stardust crusaders S02 stops where egypt-hen starts
+        assert_eq!(kind("[Reaktor] JoJo's Bizarre Adventure - Stardust Crusaders S02 [1080p][BD][x265][10-bit]"), MatchKind::Unknown);
+        assert_eq!(kind("[V2] JoJo's Bizarre Adventure (S01-05) (Part 01-06) [BD] [1080p]"), MatchKind::Pack);
+        assert_eq!(kind("[Erai-raws] JoJo no Kimyou na Bouken: Diamond wa Kudakenai [Batch]"), MatchKind::Mismatch);
+        assert_eq!(kind("[Moozzi2] JoJo no Kimyou na Bouken Stardust Crusaders Egypt Hen (BD 1920x1080 x265-10Bit 2Audio) - TV + SP"), MatchKind::Pack);
+        assert_eq!(
+            kind("【悠哈璃羽字幕社】[JOJO的奇妙冒险 飙马野郎/JoJo's Bizarre Adventure: Steel Ball Run][11][1080p HEVC][CHS_JP]"),
+            MatchKind::Mismatch
+        );
+    }
+
+    #[test]
+    fn whole_part_batches_rank_above_single_episodes() {
+        let ctx = jojo_ctx(2, 25);
+        let rank = |title: &str, seeds: u32| {
+            let mut r = result(title, seeds, "1 GB");
+            rank_result(&mut r, &ctx);
+            r.relevance
+        };
+        let batch = rank("[Moozzi2] JoJo no Kimyou na Bouken Stardust Crusaders Egypt Hen (BD 1920x1080 x265-10Bit 2Audio) - TV + SP", 10);
+        let episode = rank("[DeadFish] JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt Hen - 01 [1080p][AAC].mp4", 10);
+        assert!(batch > episode);
+    }
+
+    #[test]
+    fn jojo_pack_files_each_hold_their_own_episode() {
+        // a pack named in tmdb's numbering, as auto-assign walks it
+        let counts = crate::anime_db::tests::jojo_counts();
+        let mut files = Vec::new();
+        for (season, n) in &counts {
+            for e in 1..=*n {
+                files.push(((*season, e), format!("JoJo's Bizarre Adventure (2012) S{:02}E{:02}.mkv", season, e)));
+            }
+        }
+        for season in 1..=5 {
+            for episode in 1..=counts[&season] {
+                let ctx = jojo_ctx(season, episode);
+                let anime = ctx.anime.as_ref().unwrap();
+                let held: Vec<(u32, u32)> = files
+                    .iter()
+                    .filter(|(_, name)| {
+                        anime_match(&parse_release(name), name, anime, (season, episode), &ctx.anime_layout) == MatchKind::Exact
+                    })
+                    .map(|(at, _)| *at)
+                    .collect();
+                assert_eq!(held, vec![(season, episode)], "tmdb s{season}e{episode}");
+            }
+        }
+    }
+
+    #[test]
+    fn jojo_episodes_around_the_split() {
+        let first = jojo_ctx(2, 1);
+        assert_eq!(kind_for(&first, "[Reaktor] JoJo's Bizarre Adventure - Stardust Crusaders S02 - E01 [1080p].mkv"), MatchKind::Exact);
+        assert_eq!(kind_for(&first, "JoJo's Bizarre Adventure (2012) S02E01.mkv"), MatchKind::Exact);
+        assert_eq!(kind_for(&first, "JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt-hen - 01"), MatchKind::Mismatch);
+
+        let diamond = jojo_ctx(3, 1);
+        assert_eq!(kind_for(&diamond, "JoJo's Bizarre Adventure (2012) S03E01.mkv"), MatchKind::Exact);
+        assert_eq!(kind_for(&diamond, "[Erai-raws] JoJo no Kimyou na Bouken: Diamond wa Kudakenai - 01"), MatchKind::Exact);
+
+        // fansubs count the franchise's first entry without a season, but egypt-hen's 01 isn't it
+        let pilot = jojo_ctx(1, 1);
+        assert_eq!(kind_for(&pilot, "[Erai-raws] JoJo no Kimyou na Bouken - 01 [1080p]"), MatchKind::Exact);
+        assert_eq!(kind_for(&pilot, "JoJo no Kimyou na Bouken: Stardust Crusaders - Egypt-hen - 01"), MatchKind::Mismatch);
+
+        // stone ocean's netflix drops: part 2 counted on from part 1 or from one
+        let ocean = jojo_ctx(5, 13);
+        assert_eq!(kind_for(&ocean, "JoJo's Bizarre Adventure - Stone Ocean - 13 [1080p]"), MatchKind::Exact);
+        assert_eq!(kind_for(&ocean, "JoJo's Bizarre Adventure - Stone Ocean Part 2 - 01 [1080p]"), MatchKind::Exact);
+        assert_eq!(kind_for(&ocean, "JoJo's Bizarre Adventure - Stone Ocean - 01 [1080p]"), MatchKind::Mismatch);
+    }
+
     #[test]
     fn anime_releases_match_in_anilist_numbering() {
         // tmdb season 1 episode 33 is the 2nd season's episode 5
@@ -389,6 +549,13 @@ mod tests {
                 absolute_episode: 33,
                 episodes: Some(10),
             }),
+            anime_layout: ShowLayout {
+                entries: vec![
+                    crate::anime_db::EntryLayout { offset: 0, episodes: Some(28), words: vec![] },
+                    crate::anime_db::EntryLayout { offset: 28, episodes: Some(10), words: vec!["2nd".into()] },
+                ],
+                season_counts: std::collections::HashMap::from([(1, 38)]),
+            },
             ..Default::default()
         };
         let kind = |title: &str| {

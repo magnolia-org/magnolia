@@ -1,7 +1,7 @@
 fn manifest() {
     #{
         name: "Nyaa",
-        version: "2.2.0",
+        version: "2.4.0",
         author: "Magnolia",
         type: "tracker",
         tracker_name: "Nyaa",
@@ -23,8 +23,6 @@ fn ordinal(n) {
     "" + n + suffix
 }
 
-// letters, digits and single spaces only, which is what nyaa matches words on. "and" goes
-// too, since releases write "panty & stocking" and "panty and stocking" alike
 fn clean(name) {
     let out = regex_replace_all(`(?i)[^\p{L}\p{N}]+|\band\b`, name, " ");
     out = regex_replace_all(`\s+`, out, " ");
@@ -32,21 +30,15 @@ fn clean(name) {
     out
 }
 
-// nyaa's search takes (a|b) and "quoted phrases", and fansubs name seasons
-// every way there is, so match the common spellings at once
-fn season_terms(s, extra) {
+// nyaa's search takes (a|b) of plain words, but a group holding a "quoted phrase" finds
+// nothing, and a phrase misses titles that punctuate it ("crusaders - egypt hen")
+fn season_terms(s) {
     if s == 1 {
-        return "(S01|S1|\"Season 1\"|batch|complete)";
+        return "(S01|S1|batch|complete)";
     }
-    let terms = "S" + s + "|S" + pad2(s) + "|\"Season " + s + "\"|\"" + ordinal(s) + " Season\"";
-    if extra != "" {
-        terms += "|\"" + extra + "\"";
-    }
-    "(" + terms + ")"
+    "(S" + s + "|S" + pad2(s) + "|" + ordinal(s) + ")"
 }
 
-// the show's names from anilist (romaji, english), else the tmdb title. each name is its own
-// query: quoting them as phrases misses releases that punctuate the name differently
 fn names(ctx) {
     if ctx.anime == () {
         return [ctx.title];
@@ -61,40 +53,41 @@ fn names(ctx) {
     out
 }
 
-// what the entry's title adds to the show's ("Shimetsu Kaiyuu Zenpen"), another way
-// fansubs name a later season
-fn entry_suffix(anime) {
-    let franchise = clean(anime.franchise_title);
-    let entry = clean(anime.title);
-    if entry.len() > franchise.len() && entry.to_lower().starts_with(franchise.to_lower()) {
-        let rest = entry.sub_string(franchise.len());
-        rest.trim();
-        return rest;
-    }
-    ""
-}
-
 fn build_queries(ctx) {
     if ctx.anime != () {
         let a = ctx.anime;
+        let shows = names(ctx);
+        let entry = clean(a.title);
+        // a later entry's own name ("stardust crusaders egypt hen") is how most fansubs
+        // title it; the season number and the count from the start catch the rest
         let queries = [];
-        for show in names(ctx) {
-            if ctx.kind == "episode" {
-                if a.season <= 1 {
-                    queries.push(show + " " + pad2(a.episode));
-                } else {
-                    queries.push(show + " " + season_terms(a.season, entry_suffix(a)) + " " + pad2(a.episode));
-                }
-                if a.absolute_episode != a.episode {
-                    queries.push(show + " " + pad2(a.absolute_episode));
-                }
-            } else if ctx.kind == "season" {
-                queries.push(show + " " + season_terms(a.season, entry_suffix(a)));
-            } else {
-                queries.push(show);
+        if ctx.kind == "episode" {
+            queries.push(entry + " " + pad2(a.episode));
+            if a.season > 1 {
+                queries.push(shows[0] + " " + season_terms(a.season) + " " + pad2(a.episode));
+            }
+            if a.absolute_episode != a.episode {
+                queries.push(shows[0] + " " + pad2(a.absolute_episode));
+            }
+        } else if ctx.kind == "season" {
+            // batches: the entry by name, by anilist's season and by tmdb's ("S02")
+            if entry.to_lower() != shows[0].to_lower() {
+                queries.push(entry);
+            }
+            queries.push(shows[0] + " " + season_terms(a.season));
+            if ctx.season != () && ctx.season != a.season {
+                queries.push(clean(ctx.title) + " " + season_terms(ctx.season));
+            }
+        } else {
+            queries = shows;
+        }
+        let out = [];
+        for q in queries {
+            if !out.contains(q) {
+                out.push(q);
             }
         }
-        return queries;
+        return out;
     }
 
     let title = ctx.title;
@@ -103,10 +96,10 @@ fn build_queries(ctx) {
         if ctx.season == () || ctx.season <= 1 {
             return [title + " " + pad2(ctx.episode)];
         }
-        return [title + " " + season_terms(ctx.season, "") + " " + pad2(ctx.episode)];
+        return [title + " " + season_terms(ctx.season) + " " + pad2(ctx.episode)];
     }
     if ctx.kind == "season" && ctx.season != () {
-        return [title + " " + season_terms(ctx.season, "")];
+        return [title + " " + season_terms(ctx.season)];
     }
     // anime movies rarely carry their year, so the bare name works best
     if ctx.kind == "movie" || ctx.kind == "show" {

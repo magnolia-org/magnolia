@@ -61,6 +61,46 @@ fn cached_regex(pattern: &str) -> Result<Regex, String> {
 
 type ScriptResult<T> = Result<T, Box<rhai::EvalAltResult>>;
 
+/// requests one site gets at a time, across every running search. trackers like nyaa answer
+/// a burst with 429 and drop those queries.
+const HTTP_PER_HOST: usize = 3;
+/// tries of a request a site turned away for going too fast
+const HTTP_RATE_LIMIT_TRIES: u32 = 4;
+
+/// a slot to make a request to one site; dropping it frees the slot.
+struct HostSlot {
+    host: String,
+}
+
+fn host_slots() -> &'static (Mutex<HashMap<String, usize>>, std::sync::Condvar) {
+    static SLOTS: OnceLock<(Mutex<HashMap<String, usize>>, std::sync::Condvar)> = OnceLock::new();
+    SLOTS.get_or_init(|| (Mutex::new(HashMap::new()), std::sync::Condvar::new()))
+}
+
+impl HostSlot {
+    fn take(url: &str) -> Self {
+        let host = url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or("").to_string();
+        let (lock, freed) = host_slots();
+        let mut busy = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while busy.get(&host).copied().unwrap_or(0) >= HTTP_PER_HOST {
+            busy = freed.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        *busy.entry(host.clone()).or_default() += 1;
+        Self { host }
+    }
+}
+
+impl Drop for HostSlot {
+    fn drop(&mut self) {
+        let (lock, freed) = host_slots();
+        let mut busy = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = busy.get_mut(&self.host) {
+            *n = n.saturating_sub(1);
+        }
+        freed.notify_all();
+    }
+}
+
 fn http_request(
     method: &str,
     url: &str,
@@ -70,11 +110,43 @@ fn http_request(
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err(format!("http: invalid url '{}'", url).into());
     }
+    let mut tries = 1;
+    loop {
+        let slot = HostSlot::take(url);
+        match http_request_once(method, url, body, headers) {
+            Err(RequestError::RateLimited(wait)) if tries < HTTP_RATE_LIMIT_TRIES => {
+                drop(slot);
+                let wait = wait.unwrap_or(tries as u64).min(5);
+                log::info!("[extension] {} is rate limited, retrying in {}s", url, wait);
+                std::thread::sleep(std::time::Duration::from_secs(wait));
+                tries += 1;
+            }
+            Err(RequestError::RateLimited(_)) => {
+                return Err(format!("http: {} kept answering 429 Too Many Requests", url).into())
+            }
+            Err(RequestError::Failed(e)) => return Err(e.into()),
+            Ok(text) => return Ok(text),
+        }
+    }
+}
+
+enum RequestError {
+    /// the site asked to slow down, maybe saying for how many seconds
+    RateLimited(Option<u64>),
+    Failed(String),
+}
+
+fn http_request_once(
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    headers: Option<&RhaiMap>,
+) -> Result<String, RequestError> {
     let client = http_client();
     let mut req = match method {
         "GET" => client.get(url),
         "POST" => client.post(url),
-        _ => return Err(format!("http: unsupported method '{}'", method).into()),
+        _ => return Err(RequestError::Failed(format!("http: unsupported method '{}'", method))),
     };
     if let Some(headers) = headers {
         for (k, v) in headers.iter() {
@@ -86,13 +158,21 @@ fn http_request(
     }
     let resp = req
         .send()
-        .map_err(|e| format!("http: request to {} failed: {}", url, e))?;
+        .map_err(|e| RequestError::Failed(format!("http: request to {} failed: {}", url, e)))?;
     let status = resp.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        let wait = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse().ok());
+        return Err(RequestError::RateLimited(wait));
+    }
     let text = resp
         .text()
-        .map_err(|e| format!("http: failed to read body from {}: {}", url, e))?;
+        .map_err(|e| RequestError::Failed(format!("http: failed to read body from {}: {}", url, e)))?;
     if !status.is_success() {
-        return Err(format!("http: {} returned status {}", url, status).into());
+        return Err(RequestError::Failed(format!("http: {} returned status {}", url, status)));
     }
     Ok(text)
 }

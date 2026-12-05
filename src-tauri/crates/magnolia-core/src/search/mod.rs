@@ -526,6 +526,10 @@ impl Core {
             }
             _ => None,
         };
+        let (anime, anime_layout) = match anime {
+            Some((episode, layout)) => (Some(episode), layout),
+            None => (None, Default::default()),
+        };
         // a typed query is run as typed
         let anime_passes = anime.as_ref().filter(|_| custom_query.is_none()).map(build_anime_passes);
         let passes = anime_passes.clone().unwrap_or_else(|| western_passes.clone());
@@ -619,6 +623,7 @@ impl Core {
                 .map(|t| release::normalize_name(t))
                 .collect(),
             anime: anime.clone(),
+            anime_layout,
         };
 
         log::info!(
