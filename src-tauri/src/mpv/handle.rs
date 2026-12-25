@@ -25,6 +25,14 @@ const OPTIONS: &[(&str, &str)] = &[
     ("sub-auto", "no"),
 ];
 
+/// ads in subtitles that are part of the video. those in files are found more thoroughly by
+/// `magnolia_core::subtitles`. a comma would start the next pattern, and lines break with "\N".
+const SUBTITLE_ADS: &str = concat!(
+    r"open[^a-z0-9]*subtitles,osdb\.link,(^|[^a-z0-9]|[\\]n)yts[^a-z0-9]+(mx|am|lt|ag|bz)([^a-z0-9]|$),",
+    r"(^|[^a-z]|[\\]n)yify([^a-z]|$),addic7ed,podnapisi,advertise your product or brand,",
+    r"support us and become (a )?vip",
+);
+
 /// the subtitles look like the rest of the app without the font being installed.
 const SUBTITLE_FONT: &str = "Geist";
 const SUBTITLE_FONT_FILES: &[(&str, &[u8])] = &[
@@ -41,7 +49,7 @@ pub struct MpvHandle {
     context: Context,
 }
 
-struct Context(*mut c_void);
+pub(super) struct Context(pub *mut c_void);
 
 // SAFETY: mpv's functions can be called from any thread
 unsafe impl Send for Context {}
@@ -79,6 +87,11 @@ impl MpvHandle {
         if target.is_none() {
             set_option(context.0, "vo", "libmpv")?;
         }
+        // regex.h doesn't exist on windows, where mpv may have a javascript engine instead
+        let filters = ["sub-filter-regex", "sub-filter-jsre"];
+        if !filters.iter().any(|filter| set_option(context.0, filter, SUBTITLE_ADS).is_ok()) {
+            log::info!("this mpv can't filter ads out of embedded subtitles");
+        }
         match write_subtitle_fonts(data_dir) {
             Ok(dir) => {
                 set_option(context.0, "sub-fonts-dir", &dir)?;
@@ -103,10 +116,7 @@ impl MpvHandle {
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), String> {
-        let args = args.iter().map(|arg| to_c_string(arg)).collect::<Result<Vec<_>, _>>()?;
-        let mut pointers: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
-        pointers.push(std::ptr::null());
-        check(unsafe { mpv_command(self.context.0, pointers.as_ptr()) })
+        run_command(self.context.0, args)
     }
 
     pub fn set_option(&self, name: &str, value: &str) -> Result<(), String> {
@@ -141,6 +151,13 @@ impl MpvHandle {
     }
 }
 
+pub(super) fn run_command(context: *mut c_void, args: &[&str]) -> Result<(), String> {
+    let args = args.iter().map(|arg| to_c_string(arg)).collect::<Result<Vec<_>, _>>()?;
+    let mut pointers: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
+    pointers.push(std::ptr::null());
+    check(unsafe { mpv_command(context, pointers.as_ptr()) })
+}
+
 pub(super) fn set_option(context: *mut c_void, name: &str, value: &str) -> Result<(), String> {
     let (c_name, c_value) = (to_c_string(name)?, to_c_string(value)?);
     check(unsafe { mpv_set_option_string(context, c_name.as_ptr(), c_value.as_ptr()) })
@@ -151,7 +168,7 @@ fn to_c_string(text: &str) -> Result<CString, String> {
     CString::new(text).map_err(|_| "text for mpv can't contain null bytes".to_string())
 }
 
-fn check(result: c_int) -> Result<(), String> {
+pub(super) fn check(result: c_int) -> Result<(), String> {
     if result >= 0 {
         Ok(())
     } else {
@@ -231,5 +248,14 @@ mod tests {
     fn has_no_vulkan_driver_outside_of_an_app() {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(bundled_vulkan_driver(&folder.path().join("target/debug/magnolia")), None);
+    }
+
+    // needs the libraries next to the app, see CLAUDE.md
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_bundled_mpv_filters_ads() {
+        unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
+        let context = Context(unsafe { mpv_create() });
+        assert_eq!(set_option(context.0, "sub-filter-regex", SUBTITLE_ADS), Ok(()));
     }
 }

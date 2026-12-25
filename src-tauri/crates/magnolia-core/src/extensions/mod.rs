@@ -30,6 +30,8 @@ const PREINSTALLED: &[(&str, &str)] = &[
     ("limetorrents", include_str!("../../extensions/limetorrents.rhai")),
     ("thepiratebay", include_str!("../../extensions/thepiratebay.rhai")),
     ("eztv", include_str!("../../extensions/eztv.rhai")),
+    ("opensubtitles", include_str!("../../extensions/opensubtitles.rhai")),
+    ("gestdown", include_str!("../../extensions/gestdown.rhai")),
     ("torbox", include_str!("../../extensions/torbox.rhai")),
 ];
 const PREINSTALLED_ORIGIN: &str = "preinstalled";
@@ -424,6 +426,72 @@ mod tests {
         search("limetorrents", "breaking bad", None);
     }
 
+    #[test]
+    #[ignore]
+    fn live_opensubtitles_search() {
+        let request = SubtitleRequest {
+            imdb_id: Some("tt0903747".to_string()),
+            media_type: "tv".to_string(),
+            season: Some(1),
+            episode: Some(2),
+            episode_imdb_id: Some("tt1054724".to_string()),
+            languages: vec!["en".to_string(), "pt-BR".to_string()],
+            ..Default::default()
+        };
+        let find = |request: &SubtitleRequest| subtitles::fetch(&preinstalled("opensubtitles"), request).unwrap();
+        let found = find(&request);
+        for lang in ["en", "pt-BR"] {
+            assert!(found.iter().any(|subtitle| subtitle.lang == lang && subtitle.downloads > 0), "{lang}");
+        }
+        assert!(found.iter().any(|subtitle| subtitle.video_source.as_deref() == Some("BluRay")));
+        // the ids of episodes are sometimes missing or wrong
+        assert!(!find(&SubtitleRequest { episode_imdb_id: Some("tt9999999".to_string()), ..request }).is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_gestdown_search() {
+        let request = SubtitleRequest {
+            tvdb_id: Some(371980),
+            media_type: "tv".to_string(),
+            season: Some(1),
+            episode: Some(2),
+            languages: vec!["en".to_string(), "xx".to_string(), "fr".to_string()],
+            release_names: vec!["Severance.S01E02.1080p.WEB.H264-CAKES.mkv".to_string()],
+            ..Default::default()
+        };
+        let found = subtitles::fetch(&preinstalled("gestdown"), &request).unwrap();
+        assert!(found.iter().any(|subtitle| subtitle.lang == "fr"));
+        let ranked = crate::subtitles::rank(found, &request);
+        let best = ranked[0].subtitle.release_name.as_ref().unwrap();
+        assert!(ranked[0].is_suggested && best.contains("S01E02") && best.contains("CAKES"), "{best}");
+        let unknown = SubtitleRequest { tvdb_id: Some(999_999_999), ..request };
+        assert!(subtitles::fetch(&preinstalled("gestdown"), &unknown).unwrap().is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_subtitles_fit_the_video() {
+        for (name, source) in [
+            ("Dune.Part.Two.2024.1080p.BluRay.x264-ROEN.mkv", "BluRay"),
+            ("Dune.Part.Two.2024.2160p.AMZN.WEB-DL.H.265-FLUX.mkv", "WEB-DL"),
+        ] {
+            let request = SubtitleRequest {
+                imdb_id: Some("tt15239678".to_string()),
+                media_type: "movie".to_string(),
+                release_names: vec![name.to_string()],
+                ..Default::default()
+            };
+            let found = subtitles::fetch(&preinstalled("opensubtitles"), &request).unwrap();
+            assert!(found.iter().any(|subtitle| subtitle.rating.is_some() && subtitle.votes > Some(0)));
+            let ranked = crate::subtitles::rank(found, &request);
+            for subtitle in &ranked {
+                println!("{:6.1} {} {:?}", subtitle.score, subtitle.is_suggested, subtitle.subtitle.release_name);
+            }
+            assert!(ranked[0].is_suggested && ranked[0].subtitle.release_name.as_ref().unwrap().contains(source));
+        }
+    }
+
     // for extension authors: MAGNOLIA_EXT_SCRIPT=my.rhai cargo test validate_external_script -- --ignored --nocapture
     #[test]
     #[ignore]
@@ -444,6 +512,7 @@ mod tests {
                     media_type: "tv".to_string(),
                     season: Some(1),
                     episode: Some(2),
+                    ..Default::default()
                 };
                 println!("{} subtitles", subtitles::fetch(&extension, &request).unwrap().len());
             }

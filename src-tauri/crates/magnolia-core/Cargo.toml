@@ -3,7 +3,7 @@ name = "magnolia-core"
 version = "0.1.0"
 description = "Magnolia backend: torrent streaming, search, extensions and watch tracking"
 authors = ["chair"]
-license = "MIT"
+license = "GPL-3.0-only"
 repository = "https://github.com/magnolia-org/magnolia"
 edition = "2021"
 publish = false
@@ -29,6 +29,7 @@ urlencoding = "2.1"
 encoding_rs = "0.8"
 getrandom = "0.4"
 base64 = "0.23"
+silero-vad-crs = { version = "0.4", features = ["auto"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

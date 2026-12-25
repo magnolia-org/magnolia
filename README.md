@@ -19,6 +19,8 @@
 - Support for embedded subtitles, audio sources and HDR/DV
 - Auto-skip intros, outros, eyecatches etc.
 - Manage multiple torrents per season/episode for episodic media
+- Built-in subtitle search that picks what fits your release and removes ads
+- Automatic subtitle sync that listens to the speech in the video, even while it streams
 - Import subtitles individually or from a folder for a full series
 - Modern user interface
 - Watch progress tracking
@@ -70,7 +72,7 @@ npm run tauri:build
 
 ## License
 
-Magnolia is dual-licensed under MIT and GPL-3.0. If using components containing Soia, please include the GPL-3.0 license in your fork.
+Magnolia is licensed under the [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`).
 
 ## Disclaimer
 

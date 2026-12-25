@@ -102,9 +102,14 @@ export function onlineSubtitle(subtitle: OnlineSubtitle): SubtitleChoice {
     online: subtitle,
     language: findLanguage(subtitle.lang) ?? findLanguage(subtitle.language),
     label: subtitle.source,
-    kind: subtitle.is_hearing_impaired ? "SDH" : null,
+    kind: subtitle.is_forced ? "Forced" : subtitle.is_hearing_impaired ? "SDH" : null,
     tooltip: subtitle.release_name ?? undefined,
   };
+}
+
+export function describeRating(rating: number, votes: number | null): string {
+  const voters = votes ? ` from ${votes} ${votes === 1 ? "vote" : "votes"}` : "";
+  return `Rated ${rating.toFixed(1)} out of 10${voters}`;
 }
 
 /** languages in alphabetical order. what has none comes first and stays on its own */

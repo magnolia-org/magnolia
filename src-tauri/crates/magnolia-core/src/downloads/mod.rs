@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{watch, Notify};
 
 use crate::torrent::TorrentFile;
+use crate::tracking::EpisodeTorrent;
 use crate::watch_state::{episode_key, progress_key};
 use crate::Core;
 pub use offline::Artwork;
@@ -58,6 +59,9 @@ pub struct Download {
     pub downloaded: u64,
     /// the finished file, inside the downloads folder
     pub file: Option<PathBuf>,
+    /// what the file was called in the torrent, which tells what release it is
+    #[serde(default)]
+    pub original_name: Option<String>,
 }
 
 impl Download {
@@ -223,6 +227,14 @@ impl Downloads {
         self.queue.read(|all| all.iter().find(|download| download.id == id).cloned())
     }
 
+    /// what the file of a finished download was called in its torrent.
+    pub(crate) fn original_name(&self, torrent: &EpisodeTorrent) -> Option<String> {
+        let is_torrent = |download: &&Download| {
+            download.magnet_link == torrent.magnet_link && download.file_index == torrent.file_index
+        };
+        self.queue.read(|all| all.iter().find(is_torrent)?.original_name.clone())
+    }
+
     /// where a finished download is, none once the user deleted it by hand.
     pub(crate) fn finished_file(&self, download: &Download) -> Option<PathBuf> {
         let path = self.dir.join(download.file.as_ref()?);
@@ -324,6 +336,7 @@ impl Core {
                 size: 0,
                 downloaded: 0,
                 file: None,
+                original_name: None,
             });
         }
         if !added.is_empty() {

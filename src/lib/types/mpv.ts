@@ -43,6 +43,8 @@ export interface MpvEvents {
   "mpv-end-file": string;
   /** the credits started or the file ended, as decided by the backend */
   "mpv-playback-completed": null;
+  /** the backend moved the subtitles to where people speak */
+  "subtitles-synced": null;
   file_loaded: null;
   /** the video's size in pixels */
   resize_window: [width: number, height: number];

@@ -90,12 +90,13 @@ impl DownloadQueue {
         });
     }
 
-    pub fn finish(&self, id: &str, file: PathBuf) {
+    pub fn finish(&self, id: &str, file: PathBuf, original_name: Option<String>) {
         self.change_one(id, |download| {
             download.state = DownloadState::Done;
             download.error = None;
             download.downloaded = download.size;
             download.file = Some(file);
+            download.original_name = original_name;
         });
     }
 
@@ -160,6 +161,7 @@ pub(super) mod tests {
             size: 100,
             downloaded: 0,
             file: None,
+            original_name: None,
         }
     }
 
@@ -186,7 +188,7 @@ pub(super) mod tests {
         assert_eq!(active(&(1..=20).collect::<Vec<_>>()).len(), MAX_ACTIVE_WITH_STALLED);
 
         queue.pause(&ids(&[1]));
-        queue.finish(&ids(&[2])[0], PathBuf::from("2.mkv"));
+        queue.finish(&ids(&[2])[0], PathBuf::from("2.mkv"), None);
         assert_eq!(active(&[]), HashSet::from_iter(ids(&[3, 4, 5])));
     }
 
@@ -195,7 +197,7 @@ pub(super) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let before = queue(dir.path(), 1..=3);
         before.set_progress(&ids(&[1])[0], 40, 200);
-        before.finish(&ids(&[2])[0], PathBuf::from("2.mkv"));
+        before.finish(&ids(&[2])[0], PathBuf::from("2.mkv"), None);
         before.fail(&ids(&[3])[0], "no space left".to_string());
 
         let after = DownloadQueue::open(dir.path().join("downloads.json"));

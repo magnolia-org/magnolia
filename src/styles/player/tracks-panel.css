@@ -66,6 +66,34 @@
   color: rgba(255, 255, 255, 0.8);
 }
 
+.tracks-list .menu-row .subtitle-rating {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.tracks-list .subtitle-rating .ui-score {
+  gap: 4px;
+}
+
+.tracks-list .subtitle-rating i {
+  font-size: 12px;
+  color: inherit;
+}
+
+.tracks-list .menu-row .subtitle-rating small {
+  flex: none;
+  margin-left: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracks-list .subtitle-rating + .ri-check-line {
+  margin-left: 0;
+}
+
 .subtitle-language small {
   margin-left: auto !important;
   font-variant-numeric: tabular-nums;
@@ -90,6 +118,7 @@
 
 .player-panel .subtitle-choices .menu-row {
   min-height: 38px;
+  gap: 8px;
   padding-left: 46px;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.78);
@@ -142,6 +171,10 @@
   flex: 1;
   height: auto;
   min-height: 0;
+}
+
+.mini .tracks-list .subtitle-rating small {
+  display: none;
 }
 
 .mini .player-panel .subtitle-choices .menu-row {

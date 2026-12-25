@@ -9,6 +9,7 @@ const LANGUAGE = 'en-US';
 
 interface ExternalIds {
   imdb_id?: string | null;
+  tvdb_id?: number | null;
 }
 
 let cachedToken: string | null = null;
@@ -106,6 +107,10 @@ export function getMovieExternalIds(movieId: number) {
 
 export function getTVExternalIds(tvId: number) {
   return tmdbGet<ExternalIds>(`tv/${tvId}/external_ids`);
+}
+
+export function getEpisodeExternalIds(tvId: number, season: number, episode: number) {
+  return tmdbGet<ExternalIds>(`tv/${tvId}/season/${season}/episode/${episode}/external_ids`);
 }
 
 export function getPersonCredits(personId: number) {

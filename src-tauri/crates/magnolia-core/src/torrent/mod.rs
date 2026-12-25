@@ -99,6 +99,13 @@ impl TorrentManager {
         Ok(self.known_metadata(handle_id)?.video_files.clone())
     }
 
+    /// none when the torrent wasn't opened since the app started.
+    pub fn known_file_name(&self, magnet_link: &str, file_index: usize) -> Option<String> {
+        let known = self.known.lock().unwrap();
+        let torrent = known.iter().find(|torrent| torrent.magnet_link == magnet_link)?;
+        torrent.metadata.video_files.iter().find(|file| file.index == file_index).map(|file| file.name.clone())
+    }
+
     pub fn remember_download_links(&self, results: &[SearchResult]) {
         self.metadata.remember_download_links(results);
     }
@@ -263,6 +270,12 @@ impl TorrentManager {
     /// whether a video comes from this computer.
     pub fn serves(&self, url: &str) -> bool {
         self.server.serves(url)
+    }
+
+    /// an address for reading along with a video without disturbing it. torrents only give what they
+    /// have already.
+    pub fn downloaded_url(&self, url: &str) -> String {
+        self.server.downloaded_url(url)
     }
 
     /// an address for a downloaded file, which plays without the torrent.

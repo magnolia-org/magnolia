@@ -8,6 +8,7 @@ use tauri::State;
 
 use super::CoreState;
 use crate::mpv::{MpvHandle, SharedMpv};
+use crate::subtitle_sync::SubtitleSync;
 
 /// the options the page may change, all of them about how things look and sound.
 const PAGE_OPTIONS: &[&str] = &[
@@ -55,12 +56,14 @@ async fn with_mpv(
 pub async fn play_video(
     core: CoreState<'_>,
     mpv: State<'_, SharedMpv>,
+    sync: State<'_, SubtitleSync>,
     url: String,
     resume_position: Option<f64>,
 ) -> Result<(), String> {
     if !net::is_web_url(&url) {
         return Err("only http and https links can be played".to_string());
     }
+    sync.stop();
     log::info!("playing {}", net::without_secrets(&url));
     core.downloads.yield_to_stream(!core.torrents.serves(&url));
     with_mpv(mpv, move |mpv| {
@@ -78,7 +81,12 @@ pub async fn play_video(
 }
 
 #[tauri::command]
-pub async fn stop_video(core: CoreState<'_>, mpv: State<'_, SharedMpv>) -> Result<(), String> {
+pub async fn stop_video(
+    core: CoreState<'_>,
+    mpv: State<'_, SharedMpv>,
+    sync: State<'_, SubtitleSync>,
+) -> Result<(), String> {
+    sync.stop();
     core.downloads.yield_to_stream(false);
     core.torrents.stop_playing().await;
     with_mpv(mpv, |mpv| mpv.command(&["stop"])).await
@@ -134,14 +142,19 @@ pub async fn select_track(mpv: State<'_, SharedMpv>, kind: TrackKind, id: Option
     with_mpv(mpv, move |mpv| mpv.set_option(option, &track)).await
 }
 
-/// loads a subtitle file and shows it.
+/// loads a subtitle file and shows it, without the ads in it.
 #[tauri::command]
-pub async fn add_subtitle_file(mpv: State<'_, SharedMpv>, path: String) -> Result<(), String> {
+pub async fn add_subtitle_file(
+    core: CoreState<'_>,
+    mpv: State<'_, SharedMpv>,
+    path: String,
+) -> Result<(), String> {
     // mpv would also take a url, or one of its own pseudo links
     if !Path::new(&path).is_absolute() || !Path::new(&path).is_file() {
         return Err("this subtitle file doesn't exist".to_string());
     }
-    with_mpv(mpv, move |mpv| mpv.command(&["sub-add", &path, "select"])).await
+    let path = core.subtitle_downloads.copy_for_player(Path::new(&path));
+    with_mpv(mpv, move |mpv| mpv.command(&["sub-add", &path.to_string_lossy(), "select"])).await
 }
 
 #[tauri::command]

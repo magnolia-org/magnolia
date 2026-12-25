@@ -336,22 +336,37 @@ interface SubtitleRequest {
   mediaType: MediaType;
   season: number | null;
   episode: number | null;
+  imdbId: string | null;
+  tvdbId: number | null;
+  episodeImdbId: string | null;
+  /** codes such as "en" or "pt-BR", the preferred one first */
+  languages: string[];
+  /** what the video plays from, which tells what subtitles fit it */
+  torrent: { magnetLink: string; fileIndex: number } | null;
 }
 
-/** `automatic` leaves out extensions that may only be asked by hand */
-export function fetchExtensionSubtitles(
-  { mediaId, mediaType, season, episode }: SubtitleRequest,
-  { imdbId, automatic }: { imdbId: string | null; automatic: boolean },
-) {
-  return invoke<OnlineSubtitle[]>("fetch_extension_subtitles", {
-    request: { tmdb_id: String(mediaId), imdb_id: imdbId, media_type: mediaType, season, episode },
+/** the best first. `automatic` leaves out extensions that may only be asked by hand */
+export function findSubtitles(request: SubtitleRequest, { automatic }: { automatic: boolean }) {
+  const { mediaId, mediaType, season, episode, imdbId, tvdbId, episodeImdbId, languages, torrent } = request;
+  return invoke<OnlineSubtitle[]>("find_subtitles", {
+    request: {
+      tmdb_id: String(mediaId),
+      imdb_id: imdbId,
+      tvdb_id: tvdbId,
+      media_type: mediaType,
+      season,
+      episode,
+      episode_imdb_id: episodeImdbId,
+      languages,
+    },
+    torrent: torrent && { magnet_link: torrent.magnetLink, file_index: torrent.fileIndex },
     automatic,
   });
 }
 
 /** returns where the subtitles were saved */
-export function downloadSubtitle(url: string) {
-  return invoke<string>("download_subtitle", { url });
+export function downloadSubtitle({ url, encoding }: OnlineSubtitle) {
+  return invoke<string>("download_subtitle", { url, encoding });
 }
 
 /** the file from an imported subtitle pack, if one covers the episode */

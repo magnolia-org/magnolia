@@ -1,7 +1,6 @@
 //! extension management and debrid streaming.
 
 use magnolia_core::extensions::{DebridFile, ExtensionInfo};
-use magnolia_core::subtitles::{Subtitle, SubtitleRequest};
 use std::collections::HashMap;
 
 use super::CoreState;
@@ -38,16 +37,6 @@ pub fn set_extension_field_values(
     values: HashMap<String, String>,
 ) -> Result<(), String> {
     core.extensions.set_field_values(&id, values)
-}
-
-/// `automatic` leaves out the extensions that may only be asked by hand.
-#[tauri::command]
-pub async fn fetch_extension_subtitles(
-    core: CoreState<'_>,
-    request: SubtitleRequest,
-    automatic: bool,
-) -> Result<Vec<Subtitle>, String> {
-    Ok(core.extensions.fetch_subtitles(request, automatic).await)
 }
 
 /// the url the file streams from.

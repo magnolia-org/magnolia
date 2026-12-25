@@ -68,6 +68,8 @@ export interface Settings {
   hide_chapter_markers: boolean;
   /** empty for none */
   subtitle_language: string;
+  /** move subtitles from outside the video to where people speak */
+  sync_subtitles: boolean;
   force_stereo_audio: boolean;
   video_scaling: string;
   /** "builtin" or the id of a debrid extension */
@@ -178,7 +180,19 @@ export interface OnlineSubtitle {
   lang: string;
   source: string;
   is_hearing_impaired: boolean;
+  /** only translates the foreign parts */
+  is_forced: boolean;
   release_name: string | null;
+  /** from 1 to 10, none without votes */
+  rating: number | null;
+  /** how many people rated it, when the source says */
+  votes: number | null;
+  /** the text encoding, when the source knows it */
+  encoding: string | null;
+  /** higher fits the video better */
+  score: number;
+  /** made for the same kind of release as the video, or the closest there is */
+  is_suggested: boolean;
 }
 
 /** the audio and subtitles picked for a torrent. ids are mpv's track ids */
@@ -189,6 +203,8 @@ export interface TrackPreference {
   subtitle_language: string | null;
   /** seconds */
   subtitle_offset: number | null;
+  /** whether the offset comes on top of an automatic sync */
+  subtitle_synced: boolean;
 }
 
 export interface AvailableUpdate {

@@ -165,6 +165,10 @@ fn log_message(level: c_int, source: &str, text: &str) {
     // mpv names the url it failed to open, which can hold an api key
     let text: Vec<String> = text.split_whitespace().map(hide_secrets).collect();
     let text = text.join(" ");
+    // syncing subtitles reads a torrent up to where its download ends
+    if text.ends_with("partial file") {
+        return;
+    }
     // smaller is worse
     if level <= MPV_LOG_LEVEL_ERROR {
         log::error!("[mpv/{source}] {text}");

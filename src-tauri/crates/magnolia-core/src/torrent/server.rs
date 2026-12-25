@@ -21,9 +21,13 @@ use tokio_util::io::ReaderStream;
 
 use super::cancellation::{FileTasks, SessionFile};
 use super::prefetch::{HEAD_BYTES, TAIL_BYTES};
+use super::status::downloaded_parts;
 
 /// each read looks its piece up again, so small ones would slow the player down.
 const CHUNK_BYTES: usize = 256 * 1024;
+
+/// ends the address of what is on the disk already.
+const DOWNLOADED: &str = "downloaded";
 
 pub(super) struct StreamServer {
     address: SocketAddr,
@@ -54,6 +58,7 @@ impl StreamServer {
 
         let router = Router::new()
             .route(&format!("/{}/{{session_id}}/{{file_index}}", server.secret), get(serve_file))
+            .route(&format!("/{}/{{session_id}}/{{file_index}}/{DOWNLOADED}", server.secret), get(serve_downloaded))
             .route(&format!("/{}/saved/{{index}}", server.secret), get(serve_saved_file))
             .with_state(ServerState { session, requests: Arc::default(), resume_hints, saved_files });
         tokio::spawn(async move {
@@ -70,6 +75,16 @@ impl StreamServer {
 
     pub fn serves(&self, url: &str) -> bool {
         url.starts_with(&format!("http://{}/", self.address))
+    }
+
+    /// an address for reading along without making the torrent download anything, or slowing down
+    /// the player that reads from `url`.
+    pub fn downloaded_url(&self, url: &str) -> String {
+        if self.serves(url) && !url.contains("/saved/") {
+            format!("{url}/{DOWNLOADED}")
+        } else {
+            url.to_string()
+        }
     }
 
     pub fn saved_file_url(&self, path: PathBuf) -> String {
@@ -123,6 +138,40 @@ async fn serve_file(
         }
     };
     requested.respond(reader, replaced.cancelled_owned())
+}
+
+/// what is on the disk already, up to the first gap.
+async fn serve_downloaded(
+    Path((session_id, file_index)): Path<(usize, usize)>,
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(torrent) = state.session.get(TorrentIdOrHash::Id(session_id)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(size) = file_size(&torrent, file_index) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut requested = match RequestedPart::read(&headers, size) {
+        Ok(requested) => requested,
+        Err(refusal) => return refusal,
+    };
+    let start = requested.range.start;
+    let parts = downloaded_parts(&torrent, file_index).unwrap_or_default();
+    let Some((_, end)) = parts.into_iter().find(|(from, to)| (*from..*to).contains(&start)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    requested.range.end = requested.range.end.min(end);
+    if requested.range != (0..size) {
+        requested.status = StatusCode::PARTIAL_CONTENT;
+    }
+    match open_from_disk(&torrent, file_index, start).await {
+        Ok(file) => requested.respond(file, std::future::pending()),
+        Err(e) => {
+            log::warn!("failed to read what is downloaded of file {file_index}: {e:#}");
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
 }
 
 /// a finished download, straight from the disk.
@@ -204,22 +253,26 @@ async fn open_reader(
     file_index: usize,
     start: u64,
 ) -> Result<Box<dyn AsyncRead + Send + Unpin>> {
-    let path = torrent.with_metadata(|metadata| {
-        let file = metadata.file_infos.get(file_index)?;
-        Some(torrent.output_folder().join(&file.relative_filename))
-    })?;
-    match torrent.stream(file_index).await {
+    match torrent.clone().stream(file_index).await {
         Ok(mut stream) => {
             stream.seek(SeekFrom::Start(start)).await?;
             Ok(Box::new(stream))
         }
         Err(e) => {
             log::warn!("failed to stream file {file_index}, reading it from the disk: {e:#}");
-            let mut file = tokio::fs::File::open(path.context("the file is gone")?).await?;
-            file.seek(SeekFrom::Start(start)).await?;
-            Ok(Box::new(file))
+            Ok(Box::new(open_from_disk(&torrent, file_index, start).await?))
         }
     }
+}
+
+async fn open_from_disk(torrent: &ManagedTorrent, file_index: usize, start: u64) -> Result<tokio::fs::File> {
+    let path = torrent.with_metadata(|metadata| {
+        let file = metadata.file_infos.get(file_index)?;
+        Some(torrent.output_folder().join(&file.relative_filename))
+    })?;
+    let mut file = tokio::fs::File::open(path.context("the file is gone")?).await?;
+    file.seek(SeekFrom::Start(start)).await?;
+    Ok(file)
 }
 
 #[derive(Debug, PartialEq)]
@@ -277,5 +330,48 @@ mod tests {
             assert_eq!(parse_range(Some(header), 1000), RequestedRange::Everything, "{header}");
         }
         assert_eq!(parse_range(None, 1000), RequestedRange::Everything);
+    }
+
+    #[tokio::test]
+    async fn only_downloaded_parts_are_read_along() {
+        const PIECE: usize = 16 * 1024;
+        let source = tempfile::tempdir().unwrap();
+        let content: Vec<u8> = (0..PIECE * 8).map(|index| (index / 100 % 251) as u8 + 1).collect();
+        let path = source.path().join("movie.mkv");
+        std::fs::write(&path, &content).unwrap();
+        let options = librqbit::CreateTorrentOptions { piece_length: Some(PIECE as u32), ..Default::default() };
+        let torrent = librqbit::create_torrent(&path, options, &librqbit::spawn_utils::BlockingSpawner::new(1)).await.unwrap();
+
+        // the third piece is missing
+        let folder = tempfile::tempdir().unwrap();
+        let mut incomplete = content.clone();
+        incomplete[PIECE * 2..PIECE * 3].fill(0);
+        std::fs::write(folder.path().join("movie.mkv"), incomplete).unwrap();
+        let options = librqbit::SessionOptions { dht: None, ..Default::default() };
+        let session = Session::new_with_opts(folder.path().to_path_buf(), options).await.unwrap();
+        let options = librqbit::AddTorrentOptions {
+            overwrite: true,
+            output_folder: Some(folder.path().to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let added = session.add_torrent(librqbit::AddTorrent::from_bytes(torrent.as_bytes().unwrap()), Some(options));
+        let added = added.await.unwrap().into_handle().unwrap();
+        added.wait_until_initialized().await.unwrap();
+
+        let server = StreamServer::start(session, Arc::default()).await.unwrap();
+        let url = server.url(SessionFile { session_id: added.id(), file_index: 0 });
+        let get = async |range: &str| {
+            let request = reqwest::Client::new().get(server.downloaded_url(&url)).header("range", range);
+            let response = request.send().await.unwrap();
+            (response.status().as_u16(), response.bytes().await.unwrap())
+        };
+        let (status, body) = get("bytes=0-").await;
+        assert_eq!((status, &body[..]), (206, &content[..PIECE * 2]));
+        assert_eq!(get(&format!("bytes={}-", PIECE * 2 + 5)).await.0, 404);
+        assert_eq!(get(&format!("bytes={}-", PIECE * 7 + 5)).await, (206, content[PIECE * 7 + 5..].to_vec().into()));
+
+        let saved = server.saved_file_url(path);
+        assert_eq!(server.downloaded_url(&saved), saved);
+        assert_eq!(server.downloaded_url("https://example.com/a"), "https://example.com/a");
     }
 }

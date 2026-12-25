@@ -22,6 +22,8 @@ pub struct Settings {
     pub hide_chapter_markers: bool,
     /// empty for none
     pub subtitle_language: String,
+    /// move subtitles from outside the video to where people speak
+    pub sync_subtitles: bool,
     /// downmix every audio track instead of using the layout the output device asks for
     pub force_stereo_audio: bool,
     /// "fast", "balanced" or "quality"
@@ -44,6 +46,7 @@ impl Default for Settings {
             check_for_updates: true,
             hide_chapter_markers: false,
             subtitle_language: String::new(),
+            sync_subtitles: true,
             force_stereo_audio: false,
             video_scaling: "balanced".to_string(),
             streaming_client: BUILTIN_CLIENT.to_string(),

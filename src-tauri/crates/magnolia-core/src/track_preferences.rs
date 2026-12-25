@@ -17,6 +17,8 @@ pub struct TrackPreference {
     pub subtitle_language: Option<String>,
     /// seconds, positive to show subtitles later
     pub subtitle_offset: Option<f64>,
+    /// whether the offset comes on top of an automatic sync
+    pub subtitle_synced: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

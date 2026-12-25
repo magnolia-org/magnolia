@@ -133,7 +133,8 @@ impl Core {
         }
         self.record(download, bytes, file.size, Some(file.peers));
         if bytes >= file.size && file.size > 0 {
-            self.keep(download, file.path, link_or_copy).await;
+            let name = file.path.file_name().map(|name| name.to_string_lossy().into_owned());
+            self.keep(download, file.path, name, link_or_copy).await;
         }
     }
 
@@ -158,7 +159,8 @@ impl Core {
             RemoteState::Running => {}
             RemoteState::Done => {
                 self.set_remote(&download.id, None);
-                self.keep(download, self.downloads.partial_file(download), |from, to| std::fs::rename(from, to)).await;
+                let file = self.downloads.partial_file(download);
+                self.keep(download, file, None, |from, to| std::fs::rename(from, to)).await;
             }
             RemoteState::Interrupted(error) => self.retry_remote(download, error),
         }
@@ -218,14 +220,20 @@ impl Core {
     }
 
     /// moves a complete file to the folder of its title.
-    async fn keep(&self, download: &Download, from: PathBuf, move_file: fn(&Path, &Path) -> std::io::Result<()>) {
+    async fn keep(
+        &self,
+        download: &Download,
+        from: PathBuf,
+        original_name: Option<String>,
+        move_file: fn(&Path, &Path) -> std::io::Result<()>,
+    ) {
         let file = Path::new(&download.folder()).join(format!("{}.{}", download.id, video_extension(&from)));
         let target = self.downloads.dir.join(&file);
         let moved = tokio::task::spawn_blocking(move || move_file(&from, &target)).await;
         match moved.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
             Ok(()) => {
                 log::info!("downloaded {}", download.id);
-                self.downloads.queue.finish(&download.id, file);
+                self.downloads.queue.finish(&download.id, file, original_name);
             }
             Err(e) => {
                 log::error!("failed to keep the download of {}: {e}", download.id);

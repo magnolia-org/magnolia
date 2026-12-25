@@ -12,7 +12,7 @@ mod service;
 pub use events::{SearchEvent, SearchJob, TorrentSearchRequest, TorrentSearchResponse};
 pub use passes::PassKind;
 pub use ranking::MatchKind;
-pub use release::{parse_release, ReleaseInfo, Scope, Subtitles};
+pub use release::{normalize_name, parse_release, ReleaseInfo, Scope, Subtitles};
 pub use result::SearchResult;
 pub use service::SearchService;
 

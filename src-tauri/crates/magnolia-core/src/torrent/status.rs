@@ -95,13 +95,8 @@ impl TorrentManager {
     /// the downloaded parts of a file, each as its start and end from 0 to 1.
     pub fn downloaded_ranges(&self, handle_id: usize, file_index: usize) -> Result<Vec<(f64, f64)>> {
         let torrent = self.streamed_torrent(handle_id)?;
-        let (offset, size, piece_size) =
-            with_file(&torrent, file_index, |file, piece_size| (file.offset_in_torrent, file.len, piece_size))?;
-        let ranges = torrent.with_have_pieces(|pieces| {
-            let pieces = pieces.as_slice();
-            let has_piece = |index: u64| pieces.get(index as usize).is_some_and(|bit| *bit);
-            downloaded_bytes(offset, size, piece_size, has_piece)
-        })?;
+        let size = with_file(&torrent, file_index, |file, _| file.len)?;
+        let ranges = downloaded_parts(&torrent, file_index)?;
         let fraction = |byte: u64| byte as f64 / size as f64;
         Ok(ranges.into_iter().map(|(start, end)| (fraction(start), fraction(end))).collect())
     }
@@ -121,6 +116,17 @@ pub(super) fn with_file<T>(torrent: &ManagedTorrent, file_index: usize, read: im
             metadata.file_infos.get(file_index).map(|file| read(file, piece_size))
         })?
         .context("the torrent has no such file")
+}
+
+/// the byte ranges of a file that are on the disk.
+pub(super) fn downloaded_parts(torrent: &ManagedTorrent, file_index: usize) -> Result<Vec<(u64, u64)>> {
+    let (offset, size, piece_size) =
+        with_file(torrent, file_index, |file, piece_size| (file.offset_in_torrent, file.len, piece_size))?;
+    torrent.with_have_pieces(|pieces| {
+        let pieces = pieces.as_slice();
+        let has_piece = |index: u64| pieces.get(index as usize).is_some_and(|bit| *bit);
+        downloaded_bytes(offset, size, piece_size, has_piece)
+    })
 }
 
 /// byte ranges inside a file that are covered by downloaded pieces. pieces ignore where files

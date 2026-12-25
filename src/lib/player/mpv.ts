@@ -38,6 +38,15 @@ export function addSubtitleFile(path: string) {
   return invoke<void>("add_subtitle_file", { path });
 }
 
+/** keeps the shown subtitles in time with the video, when they came from outside of it */
+export function startSubtitleSync() {
+  return invoke<void>("start_subtitle_sync").catch(logFailure);
+}
+
+export function stopSubtitleSync() {
+  return invoke<void>("stop_subtitle_sync").catch(logFailure);
+}
+
 type MpvEventHandlers = { [Name in keyof MpvEvents]: (payload: MpvEvents[Name]) => void };
 
 /** resolves with a function that stops listening */

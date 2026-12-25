@@ -123,6 +123,12 @@
           />
         </SettingRow>
         <SettingRow
+          icon="ri-voiceprint-line"
+          label="Sync subtitles with speech"
+          checked={values.sync_subtitles}
+          onclick={() => flip("sync_subtitles")}
+        />
+        <SettingRow
           icon="ri-history-line"
           label="Remember audio and subtitles"
           checked={values.remember_preferences}

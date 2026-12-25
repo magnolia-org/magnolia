@@ -13,6 +13,14 @@ struct ScriptSubtitle {
     lang: Option<String>,
     release_name: Option<String>,
     is_hearing_impaired: Option<bool>,
+    is_forced: Option<bool>,
+    is_machine_translated: Option<bool>,
+    is_trusted: Option<bool>,
+    video_source: Option<String>,
+    downloads: Option<i64>,
+    rating: Option<f64>,
+    votes: Option<i64>,
+    encoding: Option<String>,
 }
 
 /// blocks until the source answered.
@@ -28,7 +36,15 @@ pub fn fetch(extension: &LoadedExtension, request: &SubtitleRequest) -> Result<V
             url: subtitle.url,
             source: source.clone(),
             is_hearing_impaired: subtitle.is_hearing_impaired.unwrap_or(false),
+            is_forced: subtitle.is_forced.unwrap_or(false),
+            is_machine_translated: subtitle.is_machine_translated.unwrap_or(false),
+            is_trusted: subtitle.is_trusted.unwrap_or(false),
             release_name: subtitle.release_name,
+            video_source: subtitle.video_source,
+            downloads: subtitle.downloads.and_then(|count| count.try_into().ok()).unwrap_or(0),
+            rating: subtitle.rating,
+            votes: subtitle.votes.and_then(|count| count.try_into().ok()),
+            encoding: subtitle.encoding,
         }
     };
     Ok(subtitles.into_iter().filter(|subtitle| !subtitle.url.is_empty()).map(complete).collect())

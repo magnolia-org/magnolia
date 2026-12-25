@@ -187,10 +187,12 @@ fn install(folder: TempDir) -> Result<(), String> {
     Ok(())
 }
 
+/// the installer closes the app by itself, so this only returns when something went wrong.
 #[cfg(target_os = "windows")]
 fn install(folder: TempDir) -> Result<(), String> {
     let installer = folder.path().join(INSTALLER_NAME);
-    let status = std::process::Command::new(installer).arg("/S").status();
+    // silent, and opens the app again afterwards
+    let status = std::process::Command::new(installer).args(["/S", "/R"]).status();
     if status.map_err(|e| format!("failed to run the installer: {e}"))?.success() {
         Ok(())
     } else {

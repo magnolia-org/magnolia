@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
   import type { Language } from "../utils/languages";
-  import type { SubtitleChoice, SubtitleGroup } from "./trackChoices";
+  import Score from "../ui/Score.svelte";
+  import { describeRating, type SubtitleChoice, type SubtitleGroup } from "./trackChoices";
 
   interface Props {
     group: SubtitleGroup;
@@ -19,8 +20,14 @@
   let open = $state(untrack(() => hasChosen));
 </script>
 
-{#snippet kind(choice: SubtitleChoice)}
-  {#if choice.kind}<em class="subtitle-kind">{choice.kind}</em>{/if}
+{#snippet about({ kind, online }: SubtitleChoice)}
+  {#if kind}<em class="subtitle-kind">{kind}</em>{/if}
+  {#if online?.rating}
+    <span class="subtitle-rating" title={describeRating(online.rating, online.votes)}>
+      <Score value={online.rating} />
+      {#if online.votes}<small>({online.votes})</small>{/if}
+    </span>
+  {/if}
 {/snippet}
 
 {#if only}
@@ -34,7 +41,7 @@
     {@render flag(group.language)}
     <span>{group.language?.name ?? only.label}</span>
     {#if group.language && only.label !== group.language.name}<small>{only.label}</small>{/if}
-    {@render kind(only)}
+    {@render about(only)}
     {#if hasChosen}<i class="ri-check-line" aria-hidden="true"></i>{/if}
   </button>
 {:else}
@@ -56,7 +63,7 @@
           onclick={() => onchoose(choice)}
         >
           <span>{choice.label}</span>
-          {@render kind(choice)}
+          {@render about(choice)}
           {#if choice.id === chosen}<i class="ri-check-line" aria-hidden="true"></i>{/if}
         </button>
       {/each}

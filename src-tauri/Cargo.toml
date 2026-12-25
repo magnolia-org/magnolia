@@ -3,7 +3,7 @@ name = "magnolia-tauri-app"
 version = "3.0.0-beta.1"
 description = "Media torrent client"
 authors = ["chair"]
-license = "MIT"
+license = "GPL-3.0-only"
 repository = "https://github.com/magnolia-org/magnolia"
 edition = "2021"
 

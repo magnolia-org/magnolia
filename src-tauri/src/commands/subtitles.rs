@@ -1,15 +1,47 @@
 //! downloaded subtitles and imported subtitle packs.
 
 use magnolia_core::subtitle_packs::ImportResult;
+use magnolia_core::subtitles::{RankedSubtitle, SubtitleRequest};
+use magnolia_core::tracking::EpisodeTorrent;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use tauri::{AppHandle, State};
 
 use super::CoreState;
+use crate::subtitle_sync::SubtitleSync;
+
+/// the best first. `automatic` leaves out the extensions that may only be asked by hand, and
+/// `torrent` is what the video plays from.
+#[tauri::command]
+pub async fn find_subtitles(
+    core: CoreState<'_>,
+    request: SubtitleRequest,
+    torrent: Option<EpisodeTorrent>,
+    automatic: bool,
+) -> Result<Vec<RankedSubtitle>, String> {
+    Ok(core.find_subtitles(request, torrent, automatic).await)
+}
 
 /// returns where the file was saved.
 #[tauri::command]
-pub async fn download_subtitle(core: CoreState<'_>, url: String) -> Result<String, String> {
-    core.subtitle_downloads.download(&url).await
+pub async fn download_subtitle(
+    core: CoreState<'_>,
+    url: String,
+    encoding: Option<String>,
+) -> Result<String, String> {
+    core.subtitle_downloads.download(&url, encoding.as_deref()).await
+}
+
+/// moves the subtitles from outside the video that are shown to where people speak. goes on in the
+/// background and emits `subtitles-synced` whenever they moved.
+#[tauri::command]
+pub fn start_subtitle_sync(app: AppHandle, sync: State<'_, SubtitleSync>) {
+    sync.start(app);
+}
+
+#[tauri::command]
+pub fn stop_subtitle_sync(sync: State<'_, SubtitleSync>) {
+    sync.stop();
 }
 
 #[tauri::command(async)]

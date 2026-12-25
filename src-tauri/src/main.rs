@@ -5,6 +5,7 @@ mod commands;
 mod logging;
 mod mpv;
 mod platform;
+mod subtitle_sync;
 
 use magnolia_core::Core;
 use std::error::Error;
@@ -20,6 +21,7 @@ fn main() {
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::updates::Updater::default())
+        .manage(subtitle_sync::SubtitleSync::default())
         .setup(set_up)
         .invoke_handler(tauri::generate_handler![
             commands::downloads::get_downloads,
@@ -29,7 +31,6 @@ fn main() {
             commands::downloads::remove_downloads,
             commands::downloads::resume_downloads,
             commands::downloads::start_downloads,
-            commands::extensions::fetch_extension_subtitles,
             commands::extensions::install_extension_from_path,
             commands::extensions::install_extension_from_url,
             commands::extensions::list_extensions,
@@ -75,10 +76,13 @@ fn main() {
             commands::search::set_tracker_preference,
             commands::subtitles::clear_subtitle_pack,
             commands::subtitles::download_subtitle,
+            commands::subtitles::find_subtitles,
             commands::subtitles::get_subtitle_pack_coverage,
             commands::subtitles::get_subtitle_pack_for_episode,
             commands::subtitles::import_subtitle_pack,
             commands::subtitles::remove_subtitle_pack_episode,
+            commands::subtitles::start_subtitle_sync,
+            commands::subtitles::stop_subtitle_sync,
             commands::torrents::auto_assign_torrent_files,
             commands::torrents::get_all_torrent_selections,
             commands::torrents::get_saved_selection,

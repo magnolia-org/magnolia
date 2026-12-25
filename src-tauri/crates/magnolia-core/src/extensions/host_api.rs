@@ -105,6 +105,9 @@ pub(super) fn register(engine: &mut Engine) {
     engine.register_fn("parse_int_or", |value: Dynamic, default: i64| {
         to_int(&value).unwrap_or(default)
     });
+    engine.register_fn("parse_float_or", |value: Dynamic, default: f64| {
+        to_float(&value).unwrap_or(default)
+    });
     engine.register_fn("log", |s: &str| log::info!("[extension] {}", s));
     // debrid extensions wait for their service to fetch a torrent. capped, since a sleeping
     // script holds a thread
@@ -150,6 +153,16 @@ fn to_int(value: &Dynamic) -> Option<i64> {
     }
     if let Ok(float) = value.as_float() {
         return Some(float as i64);
+    }
+    value.read_lock::<rhai::ImmutableString>()?.trim().parse().ok()
+}
+
+fn to_float(value: &Dynamic) -> Option<f64> {
+    if let Ok(float) = value.as_float() {
+        return Some(float);
+    }
+    if let Ok(int) = value.as_int() {
+        return Some(int as f64);
     }
     value.read_lock::<rhai::ImmutableString>()?.trim().parse().ok()
 }

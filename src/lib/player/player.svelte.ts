@@ -82,6 +82,7 @@ export class Player {
         "mpv-seekable-ranges": (ranges) => (this.video.cached = ranges),
         "mpv-tracks-update": (tracks) => (this.video.tracks = tracks),
         "mpv-chapters-update": (chapters) => this.video.readChapters(chapters),
+        "subtitles-synced": () => this.tracks.markSynced(),
         "mpv-playback-completed": () => this.#progress.complete(),
         "mpv-end-file": (reason) => this.#handleEnd(reason),
         file_loaded: () => this.#handleLoaded(subtitlesFound),

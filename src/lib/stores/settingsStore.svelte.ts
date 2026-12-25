@@ -12,6 +12,7 @@ const DEFAULTS: Settings = {
   check_for_updates: true,
   hide_chapter_markers: false,
   subtitle_language: "",
+  sync_subtitles: true,
   force_stereo_audio: false,
   video_scaling: "balanced",
   streaming_client: "builtin",
