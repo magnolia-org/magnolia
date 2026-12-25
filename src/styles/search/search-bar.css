@@ -1,0 +1,66 @@
+.search-bar {
+  position: relative;
+  flex: 0 1 592px;
+}
+
+.search-bar .search-field {
+  position: relative;
+  height: 38px;
+  overflow: hidden;
+  cursor: text;
+  transition: background-color var(--bar-motion);
+}
+
+.search-bar .search-field:focus-within {
+  outline: 0;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.search-bar input {
+  caret-color: var(--accent-color);
+}
+
+.search-dim {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: rgba(4, 4, 4, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--bar-motion);
+}
+
+.search-bar.open .search-dim {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* one page of results is a single request, so the line runs instead of counting */
+.search-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+}
+
+.search-progress::before {
+  content: "";
+  position: absolute;
+  inset: 0 60% 0 0;
+  background: linear-gradient(90deg, transparent, var(--accent-color), transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .search-progress::before {
+    animation: search-progress 1.1s linear infinite;
+  }
+}
+
+@keyframes search-progress {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}

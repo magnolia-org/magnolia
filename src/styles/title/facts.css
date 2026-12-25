@@ -1,0 +1,22 @@
+.title-facts {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  margin-top: 16px;
+}
+
+.title-facts :is(dt, dd) {
+  padding: 16px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.title-facts dt {
+  color: var(--text-dim);
+}
+
+.title-facts dd {
+  color: #fff;
+}
+
+.title-facts .ui-tags {
+  max-width: 860px;
+}

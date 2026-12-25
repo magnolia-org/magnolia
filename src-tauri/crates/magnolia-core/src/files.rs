@@ -11,6 +11,16 @@ pub fn is_video_file(name: &str) -> bool {
     VIDEO_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
 }
 
+/// whether a video is something other than an episode: a clean opening or ending, or a
+/// recap numbered between two episodes ("S01E18.5").
+pub fn is_extra(name: &str) -> bool {
+    static EXTRA: OnceLock<Regex> = OnceLock::new();
+    let extra = EXTRA.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|[^a-z])NC(?:OP|ED)|\bcreditless\b|(?:E|\s-\s)\d{1,3}\.5(?:[^\d.]|\.[a-z]|$)").unwrap()
+    });
+    extra.is_match(name)
+}
+
 /// a playable file inside a torrent, from librqbit or a debrid service.
 /// `index` is what the streaming side wants back when this file is played.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +109,18 @@ mod tests {
         assert!(is_video_file("Show.S01E01.MKV"));
         assert!(is_video_file("clip.webm"));
         assert!(!is_video_file("Show.S01E01.srt"));
+    }
+
+    #[test]
+    fn extras_are_not_episodes() {
+        assert!(is_extra("[DB]NieR Automata Ver1.1a_-_NCED(EP06)_(10bit_BD1080p_x265).mkv"));
+        assert!(is_extra("[Group] Show - NCOP1 [1080p].mkv"));
+        assert!(is_extra("[Judas] NieR-Automata Ver1.1a - S01E18.5.mkv"));
+        assert!(is_extra("[Group] Show - 18.5 [1080p].mkv"));
+        assert!(!is_extra("[Judas] NieR-Automata Ver1.1a - S01E18v2.mkv"));
+        assert!(!is_extra("Show.S01E05.5.1.DTS.mkv"));
+        assert!(!is_extra("Show.S01E05.576p.mkv"));
+        assert!(!is_extra("Show S01E07 Dance.mkv"));
     }
 
     #[test]

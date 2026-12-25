@@ -1,0 +1,68 @@
+.ratings-grid {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 28px;
+}
+
+.ratings-season {
+  align-self: start;
+  line-height: 60px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.ratings-cells {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ratings-cells + .ratings-season,
+.ratings-cells + .ratings-season + .ratings-cells {
+  margin-top: var(--season-gap, 0);
+}
+
+.ratings-column {
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.ratings-cell {
+  position: relative;
+  height: 60px;
+  border-radius: 12px;
+  background: var(--rating-color, rgba(255, 255, 255, 0.12));
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #0c1512;
+}
+
+.ratings-cell:hover {
+  filter: brightness(1.08);
+}
+
+.ratings-cell.unrated {
+  color: var(--text-dim);
+}
+
+.ratings-cell small {
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+/* lines up with the grid, whose first column holds the season names */
+.ratings-skeleton {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 6px;
+  margin-left: 102px;
+}

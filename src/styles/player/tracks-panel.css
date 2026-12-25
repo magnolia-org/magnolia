@@ -1,0 +1,150 @@
+.tracks {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+}
+
+.tracks-column {
+  padding: 16px 8px 8px;
+}
+
+.tracks-column + .tracks-column {
+  border-left: 1px solid var(--line);
+}
+
+.tracks-column h3 {
+  margin: 0 12px 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* the height stays put, so opening a language never moves the row under the pointer */
+.tracks-list {
+  height: min(424px, 100vh - 344px);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+.tracks-list .menu-row span {
+  flex: 0 1 auto;
+}
+
+.tracks-list .menu-row :is(small, span) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tracks-list .menu-row small {
+  flex: 0 100 auto;
+  margin-left: -4px;
+}
+
+.tracks-list .menu-row .ri-check-line {
+  flex: none;
+  margin-left: auto;
+}
+
+.tracks-list .menu-row img {
+  flex: none;
+  width: 22px;
+  height: 15px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.subtitle-kind {
+  flex: none;
+  margin-left: -2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--fill);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.subtitle-language small {
+  margin-left: auto !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.subtitle-language .ri-check-line + small {
+  margin-left: 0 !important;
+}
+
+.subtitle-language .ri-arrow-down-s-line {
+  margin-left: -4px;
+  transition: rotate 0.2s ease;
+}
+
+.subtitle-language[aria-expanded="true"] .ri-arrow-down-s-line {
+  rotate: 180deg;
+}
+
+.subtitle-choices {
+  padding-bottom: 4px;
+}
+
+.player-panel .subtitle-choices .menu-row {
+  min-height: 38px;
+  padding-left: 46px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.player-panel .subtitle-choices .menu-row[aria-pressed="true"] {
+  font-weight: 500;
+  color: #fff;
+}
+
+.tracks-empty {
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.tracks-tools {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.tracks-tools .ui-button {
+  flex: 1;
+}
+
+.mini .tracks {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  height: 100%;
+}
+
+.mini .tracks-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mini .tracks-column h3 {
+  margin: 0 8px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.mini .tracks-list {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.mini .player-panel .subtitle-choices .menu-row {
+  min-height: 30px;
+  padding-left: 38px;
+}

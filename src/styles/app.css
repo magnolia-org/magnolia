@@ -1,11 +1,9 @@
-main {
+.app {
   height: 100vh;
   width: 100vw;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  background-color: var(--bg-color);
-  color: var(--text-color);
 }
 
 .titlebar-wrapper {
@@ -19,24 +17,48 @@ main {
   transform: translateY(-100%);
 }
 
-.titlebar-wrapper.hidden :global(*:not(.window-controls):not(.window-controls *)) {
+.titlebar-wrapper.hidden *:not(.window-controls, .window-controls *) {
   pointer-events: none;
 }
 
 .content-scroll {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  /* Scrollbar.svelte draws its own */
+  scrollbar-width: none;
   transition: opacity 0.3s ease;
 }
 
-.content-scroll.blur {
-  filter: blur(8px);
-  opacity: 0.5;
-  pointer-events: none;
+.content-scroll::-webkit-scrollbar {
+  display: none;
 }
 
-.dashboard {
-  padding: 0 var(--spacing-xl) 40px;
+/* waits until the title page has faded in on top */
+.content-scroll.covered {
+  visibility: hidden;
+  transition: visibility 0s 0.16s;
 }
+
+.content-scroll.covered * {
+  animation-play-state: paused !important;
+}
+
+.home-page,
+.browse-page {
+  animation: screen-enter 0.16s ease;
+}
+
+@keyframes screen-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-page,
+  .browse-page {
+    animation: none;
+  }
+}
+

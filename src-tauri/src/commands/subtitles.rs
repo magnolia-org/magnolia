@@ -1,52 +1,40 @@
-//! online subtitles and imported subtitle packs.
+//! downloaded subtitles and imported subtitle packs.
 
 use magnolia_core::subtitle_packs::ImportResult;
-use magnolia_core::subtitles::{self, Subtitle};
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use super::CoreState;
 
+/// returns where the file was saved.
 #[tauri::command]
-pub async fn fetch_subtitles(
-    tmdb_id: String,
-    media_type: String,
-    season: Option<u32>,
-    episode: Option<u32>,
-) -> Result<Vec<Subtitle>, String> {
-    subtitles::fetch_subtitles(tmdb_id, media_type, season, episode).await
+pub async fn download_subtitle(core: CoreState<'_>, url: String) -> Result<String, String> {
+    core.subtitle_downloads.download(&url).await
 }
 
-#[tauri::command]
-pub async fn download_subtitle(url: String) -> Result<String, String> {
-    subtitles::download_subtitle(url).await
+#[tauri::command(async)]
+pub fn import_subtitle_pack(core: CoreState<'_>, show_id: i64, paths: Vec<String>) -> Result<ImportResult, String> {
+    core.subtitle_packs.import(show_id, &paths)
 }
 
-#[tauri::command]
-pub async fn import_subtitle_pack(core: CoreState<'_>, show_id: i64, paths: Vec<String>) -> Result<ImportResult, String> {
-    let core = core.inner().clone();
-    // walking folders and unpacking zips is blocking file io
-    tokio::task::spawn_blocking(move || core.subtitle_packs.import(show_id, &paths))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-pub async fn get_subtitle_pack_for_episode(
+#[tauri::command(async)]
+pub fn get_subtitle_pack_for_episode(
     core: CoreState<'_>,
     show_id: i64,
     season: u32,
     episode: u32,
-) -> Result<Option<String>, String> {
-    Ok(core.subtitle_packs.episode_file(show_id, season, episode))
+) -> Option<PathBuf> {
+    core.subtitle_packs.episode_file(show_id, season, episode)
 }
 
-#[tauri::command]
-pub async fn get_subtitle_pack_coverage(core: CoreState<'_>, show_id: i64) -> Result<HashMap<String, Vec<u32>>, String> {
-    Ok(core.subtitle_packs.coverage(show_id))
+/// the covered episodes of every season.
+#[tauri::command(async)]
+pub fn get_subtitle_pack_coverage(core: CoreState<'_>, show_id: i64) -> HashMap<u32, Vec<u32>> {
+    core.subtitle_packs.coverage(show_id)
 }
 
-#[tauri::command]
-pub async fn remove_subtitle_pack_episode(
+#[tauri::command(async)]
+pub fn remove_subtitle_pack_episode(
     core: CoreState<'_>,
     show_id: i64,
     season: u32,
@@ -55,7 +43,7 @@ pub async fn remove_subtitle_pack_episode(
     core.subtitle_packs.remove_episode(show_id, season, episode)
 }
 
-#[tauri::command]
-pub async fn clear_subtitle_pack(core: CoreState<'_>, show_id: i64) -> Result<(), String> {
+#[tauri::command(async)]
+pub fn clear_subtitle_pack(core: CoreState<'_>, show_id: i64) -> Result<(), String> {
     core.subtitle_packs.clear(show_id)
 }

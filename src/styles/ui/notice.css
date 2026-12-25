@@ -1,0 +1,34 @@
+.ui-notice {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 360px;
+  padding: 40px 0;
+  text-align: center;
+}
+
+.ui-notice > i {
+  margin-bottom: 14px;
+  font-size: 36px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.ui-notice strong {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.ui-notice p {
+  max-width: 380px;
+  margin-top: 6px;
+  font-size: 14px;
+  text-wrap: balance;
+  color: var(--text-dim);
+}
+
+.ui-notice-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}

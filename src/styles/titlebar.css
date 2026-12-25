@@ -1,0 +1,94 @@
+.titlebar {
+  /* the bar and the search that slides out of it share this, so they come and go as one */
+  --bar-motion: 0.24s var(--ease-out);
+
+  position: relative;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--titlebar-height);
+  padding-left: 12px;
+  user-select: none;
+}
+
+/* leaves room for the traffic lights */
+html.macos .titlebar {
+  padding: 0 14px 0 90px;
+}
+
+/* a layer of its own, so it can fade without repainting the bar */
+.titlebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--surface-bar);
+  transition: opacity var(--bar-motion);
+  pointer-events: none;
+}
+
+.titlebar.over-art::before {
+  opacity: 0;
+}
+
+/* invisible rather than see-through, so the shortcut can't focus the search either */
+.titlebar :is(.search-bar, .titlebar-menu) {
+  transition: opacity 0.2s ease, visibility 0s;
+}
+
+.titlebar.tools-hidden :is(.search-bar, .titlebar-menu) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0s 0.2s;
+}
+
+.titlebar-space {
+  flex: 1;
+  align-self: stretch;
+}
+
+.titlebar-logo {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  background: url("../media/magnolia.png") center / contain no-repeat;
+}
+
+/* the logo sits next to the search there, not next to the settings button */
+html:not(.macos) .titlebar-logo {
+  margin-right: 8px;
+}
+
+.titlebar-menu > .popover > .ui-button {
+  width: 38px;
+  height: 38px;
+  transition: background-color var(--bar-motion);
+}
+
+/* dark enough to read on any artwork, however bright */
+.titlebar.over-art :is(.search-field, .titlebar-menu > .popover > .ui-button) {
+  background: rgba(14, 14, 14, 0.62);
+}
+
+.titlebar.over-art .titlebar-menu > .popover > .ui-button:hover {
+  background: rgba(14, 14, 14, 0.82);
+}
+
+.titlebar.over-art .search-field :is(i, input::placeholder) {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.titlebar.immersive::before {
+  background: rgba(10, 10, 10, 0.7);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+
+/* the other platforms can't blur the video behind the webview */
+html:not(.macos) .titlebar.immersive::before {
+  background: rgba(10, 10, 10, 0.92);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

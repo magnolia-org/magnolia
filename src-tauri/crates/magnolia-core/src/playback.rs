@@ -2,10 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::extensions::runtime::DebridListContext;
+use crate::downloads::{download_id, Download};
+use crate::extensions::debrid::DebridTorrent;
 use crate::extensions::LoadedExtension;
 use crate::files::{self, MediaFile};
 use crate::search::{parse_release, ranking};
+use crate::settings::BUILTIN_CLIENT;
+use crate::tracking::{EpisodeTorrent, Selection};
 use crate::watch_state;
 use crate::Core;
 
@@ -42,6 +45,16 @@ pub struct PlaybackPlan {
     pub season: Option<u32>,
     pub episode: Option<u32>,
     pub initial_timestamp: f64,
+    /// where a finished download plays from. nothing else is needed then
+    pub saved_file_url: Option<String>,
+}
+
+fn select(season: u32, episode: u32, magnet_link: &str, file: &MediaFile) -> Selection {
+    let torrent = EpisodeTorrent {
+        magnet_link: magnet_link.to_string(),
+        file_index: file.index,
+    };
+    Selection { season, episode, torrent }
 }
 
 fn tracking_slot(media_type: &str, season: Option<u32>, episode: Option<u32>) -> (u32, u32) {
@@ -55,18 +68,16 @@ fn tracking_slot(media_type: &str, season: Option<u32>, episode: Option<u32>) ->
 
 impl Core {
     /// the debrid extension chosen as streaming client, or none for the built-in torrent pipeline.
-    pub async fn streaming_client(&self) -> Option<LoadedExtension> {
-        let client_id = self.settings.get().await.streaming_client;
-        if client_id == "builtin" {
+    pub fn streaming_client(&self) -> Option<LoadedExtension> {
+        let client_id = self.settings.get().streaming_client;
+        if client_id == BUILTIN_CLIENT {
             return None;
         }
-        match self.extensions.get(&client_id).await {
-            Some(ext) if ext.enabled && ext.manifest.ext_type == "debrid" => Some(ext),
-            _ => {
-                log::warn!("streaming client '{}' unavailable, falling back to built-in", client_id);
-                None
-            }
+        let client = self.extensions.enabled_debrid(&client_id);
+        if client.is_none() {
+            log::warn!("streaming client '{client_id}' unavailable, falling back to built-in");
         }
+        client
     }
 
     /// lists the video files of a magnet, through the debrid client when one is
@@ -78,43 +89,15 @@ impl Core {
         episode: Option<u32>,
         media_type: Option<String>,
     ) -> Result<TorrentFiles, String> {
-        if let Some(debrid) = self.streaming_client().await {
-            let ctx = DebridListContext {
-                magnet: magnet_link.to_string(),
-                season,
-                episode,
-                media_type,
-            };
-            let listed = self.extensions.list_debrid_files(&debrid.id, ctx).await?;
-            let files = listed
-                .into_iter()
-                .filter(|f| files::is_video_file(&f.name))
-                .map(|f| MediaFile {
-                    index: f.index.max(0) as usize,
-                    name: f.name,
-                    size: f.size,
-                    path: f.path,
-                })
-                .collect();
+        if let Some(debrid) = self.streaming_client() {
+            let torrent = DebridTorrent { magnet: magnet_link.to_string(), season, episode, media_type };
+            let mut files = self.extensions.list_debrid_files(&debrid.id, torrent).await?;
+            files.retain(|file| files::is_video_file(&file.name));
             return Ok(TorrentFiles { handle_id: None, files });
         }
 
-        let handle_id = self
-            .torrents
-            .add_torrent(magnet_link.to_string())
-            .await
-            .map_err(|e| e.to_string())?;
-        let info = self.torrents.get_torrent_info(handle_id).await.map_err(|e| e.to_string())?;
-        let files = info
-            .files
-            .into_iter()
-            .map(|f| MediaFile {
-                index: f.index,
-                name: f.name,
-                size: f.size,
-                path: f.path,
-            })
-            .collect();
+        let handle_id = self.torrents.add(magnet_link).await.map_err(|e| format!("{e:#}"))?;
+        let files = self.torrents.video_files(handle_id).map_err(|e| e.to_string())?;
         Ok(TorrentFiles {
             handle_id: Some(handle_id),
             files,
@@ -133,7 +116,10 @@ impl Core {
         magnet_link: &str,
         files: &[MediaFile],
     ) -> Option<MediaFile> {
-        let videos: Vec<MediaFile> = files.iter().filter(|f| files::is_video_file(&f.name)).cloned().collect();
+        let mut videos: Vec<MediaFile> = files.iter().filter(|f| files::is_video_file(&f.name)).cloned().collect();
+        if videos.len() > 1 {
+            videos.retain(|f| !files::is_extra(&f.name));
+        }
 
         // anime files follow anilist's numbering, and one file can hold several tmdb episodes
         let numbering = self.anime_db.numbering(show_id).filter(|_| media_type == "tv");
@@ -148,24 +134,17 @@ impl Core {
 
         let matched = videos.get(files::find_episode_file(&videos, season, episode)?)?.clone();
 
-        self.selections
-            .save_selection(show_id, season, episode, magnet_link.to_string(), matched.index)
-            .await;
-
-        if media_type != "movie" && videos.len() > 1 {
-            let batch: Vec<(u32, u32, String, usize)> = videos
-                .iter()
-                .filter(|f| f.index != matched.index)
-                .filter_map(|f| {
-                    let (s, e) = files::parse_episode_number(&f.name, season)?;
-                    Some((s, e, magnet_link.to_string(), f.index))
-                })
-                .collect();
-            if !batch.is_empty() {
-                log::info!("auto-assigned {} more episodes from {}", batch.len(), magnet_link);
-                self.selections.save_multiple_selections(show_id, batch).await;
-            }
+        let mut selections = Vec::new();
+        if media_type != "movie" {
+            selections.extend(videos.iter().filter(|f| f.index != matched.index).filter_map(|f| {
+                let (season, episode) = files::parse_episode_number(&f.name, season)?;
+                Some(select(season, episode, magnet_link, f))
+            }));
         }
+        // last, so no other file numbered like it takes its place
+        selections.push(select(season, episode, magnet_link, &matched));
+        log::info!("auto-assigned {} episodes", selections.len());
+        self.selections.save(show_id, selections);
 
         Some(matched)
     }
@@ -179,12 +158,12 @@ impl Core {
         episode: u32,
         magnet_link: &str,
         videos: &[MediaFile],
-        numbering: &crate::anime_db::ShowNumbering,
+        numbering: &crate::anime::ShowNumbering,
     ) -> Option<MediaFile> {
         let wanted = numbering.get(season, episode)?;
         let layout = self.anime_layout(show_id, numbering).await.unwrap_or_default();
         let releases: Vec<_> = videos.iter().map(|f| parse_release(&f.name)).collect();
-        let holds = |i: usize, m: &crate::anime_db::MappedEpisode| {
+        let holds = |i: usize, m: &crate::anime::MappedEpisode| {
             let file = &videos[i];
             ranking::anime_match(&releases[i], &file.name, &m.anime, (m.season, m.episode), &layout)
                 == ranking::MatchKind::Exact
@@ -194,28 +173,19 @@ impl Core {
             _ => videos[(0..videos.len()).find(|i| holds(*i, wanted))?].clone(),
         };
 
-        let mut batch: Vec<(u32, u32, String, usize)> = numbering
+        let mut selections: Vec<Selection> = numbering
             .group(season, episode)
             .into_iter()
-            .map(|(s, e)| (s, e, magnet_link.to_string(), matched.index))
+            .map(|(season, episode)| select(season, episode, magnet_link, &matched))
             .collect();
         if videos.len() > 1 {
             for (i, file) in videos.iter().enumerate().filter(|(_, f)| f.index != matched.index) {
-                batch.extend(
-                    numbering
-                        .episodes
-                        .iter()
-                        .filter(|m| holds(i, m))
-                        .map(|m| (m.season, m.episode, magnet_link.to_string(), file.index)),
-                );
+                let held = numbering.episodes.iter().filter(|m| holds(i, m));
+                selections.extend(held.map(|m| select(m.season, m.episode, magnet_link, file)));
             }
         }
-        log::info!(
-            "auto-assigned {} tmdb episodes by anime numbering from {}",
-            batch.len(),
-            magnet_link
-        );
-        self.selections.save_multiple_selections(show_id, batch).await;
+        log::info!("auto-assigned {} tmdb episodes by anime numbering", selections.len());
+        self.selections.save(show_id, selections);
         Some(matched)
     }
 
@@ -233,15 +203,36 @@ impl Core {
             other => other,
         };
 
-        let handle_id = match req.handle_id {
+        let progress = self.watch_progress.get_entry(req.media_id, &req.media_type);
+        let mut plan = PlaybackPlan {
+            handle_id: None,
+            file_index: req.file_index,
+            magnet_link: req.magnet_link.clone(),
+            season,
+            episode,
+            initial_timestamp: watch_state::initial_timestamp(progress.as_ref(), is_movie, season, episode),
+            saved_file_url: None,
+        };
+
+        let download = self
+            .find_download(req.media_id, &req.media_type, season, episode)
+            .filter(|download| download.magnet_link == req.magnet_link && download.file_index == req.file_index);
+        if let Some(file) = download.as_ref().and_then(|download| self.downloads.finished_file(download)) {
+            plan.saved_file_url = Some(self.torrents.saved_file_url(file));
+            return Ok(plan);
+        }
+        // one that is still downloading plays from what is there, whatever client streams the rest
+        let is_downloading = download.is_some_and(|download| download.client.is_none());
+
+        plan.handle_id = match req.handle_id {
             Some(id) => Some(id),
             // a debrid client streams remotely from the magnet, so it needs no local handle
-            None if self.streaming_client().await.is_some() => None,
-            None => match self.torrents.add_torrent(req.magnet_link.clone()).await {
+            None if !is_downloading && self.streaming_client().is_some() => None,
+            None => match self.torrents.add(&req.magnet_link).await {
                 Ok(id) => Some(id),
                 Err(e) => {
                     if let (Some(s), Some(ep)) = (season, episode) {
-                        self.selections.remove_selection(req.media_id, s, ep).await;
+                        self.selections.remove(req.media_id, s, ep);
                     }
                     return Err(e.to_string());
                 }
@@ -249,30 +240,44 @@ impl Core {
         };
 
         // the player opens and prepares the stream next; starting the file now saves that wait
-        if handle_id.is_some() {
-            self.warm_torrent(req.magnet_link.clone(), req.file_index);
+        if plan.handle_id.is_some() {
+            self.warm_torrent(req.magnet_link, req.file_index);
         }
 
-        let progress = self.watch_progress.get_entry(req.media_id, &req.media_type).await;
-        Ok(PlaybackPlan {
-            handle_id,
-            file_index: req.file_index,
-            magnet_link: req.magnet_link,
-            season,
-            episode,
-            initial_timestamp: watch_state::initial_timestamp(progress.as_ref(), is_movie, season, episode),
-        })
+        Ok(plan)
+    }
+
+    fn find_download(&self, media_id: u32, media_type: &str, season: Option<u32>, episode: Option<u32>) -> Option<Download> {
+        let (season, episode) = tracking_slot(media_type, season, episode);
+        let (season, episode) = self.episode_group(media_id, media_type, season, episode)[0];
+        self.downloads.find(&download_id(media_id, media_type, season, episode))
+    }
+
+    /// the file an episode (or movie) plays from: its download, or else the torrent picked for it.
+    fn remembered_file(
+        &self,
+        media_id: u32,
+        media_type: &str,
+        season: Option<u32>,
+        episode: Option<u32>,
+    ) -> Option<EpisodeTorrent> {
+        if let Some(download) = self.find_download(media_id, media_type, season, episode) {
+            return Some(EpisodeTorrent { magnet_link: download.magnet_link, file_index: download.file_index });
+        }
+        let (season, episode) = tracking_slot(media_type, season, episode);
+        self.selections.get(media_id, season, episode)
     }
 
     /// starts the remembered torrent file of an episode (or movie) that is likely to be
     /// played soon, like the one the details view offers to resume, so play finds its peers
     /// connected and its start downloaded. nothing happens when no torrent was picked for it.
     pub async fn warm_up_playback(&self, media_id: u32, media_type: &str, season: Option<u32>, episode: Option<u32>) {
-        if self.streaming_client().await.is_some() {
+        let is_downloaded =
+            self.find_download(media_id, media_type, season, episode).is_some_and(|download| download.is_done());
+        if is_downloaded || self.streaming_client().is_some() {
             return;
         }
-        let (slot_season, slot_episode) = tracking_slot(media_type, season, episode);
-        if let Some(saved) = self.selections.get_selection(media_id, slot_season, slot_episode).await {
+        if let Some(saved) = self.remembered_file(media_id, media_type, season, episode) {
             self.warm_torrent(saved.magnet_link, saved.file_index);
         }
     }
@@ -281,12 +286,12 @@ impl Core {
         let torrents = self.torrents.clone();
         tokio::spawn(async move {
             if let Err(e) = torrents.warm(&magnet_link, file_index).await {
-                log::warn!("warming {} failed: {:#}", magnet_link, e);
+                log::warn!("warming the torrent failed: {e:#}");
             }
         });
     }
 
-    /// plays an episode (or movie) straight from its remembered torrent file.
+    /// plays an episode (or movie) straight from its download or its remembered torrent file.
     /// none when nothing was picked for it yet.
     pub async fn prepare_saved_playback(
         &self,
@@ -295,8 +300,7 @@ impl Core {
         season: Option<u32>,
         episode: Option<u32>,
     ) -> Result<Option<PlaybackPlan>, String> {
-        let (slot_season, slot_episode) = tracking_slot(media_type, season, episode);
-        let Some(saved) = self.selections.get_selection(media_id, slot_season, slot_episode).await else {
+        let Some(saved) = self.remembered_file(media_id, media_type, season, episode) else {
             return Ok(None);
         };
         self.prepare_playback(PlaybackRequest {
@@ -319,7 +323,7 @@ impl Core {
         if media_type == "movie" {
             return self.prepare_saved_playback(media_id, media_type, None, None).await;
         }
-        let progress = self.watch_progress.get_entry(media_id, media_type).await;
+        let progress = self.watch_progress.get_entry(media_id, media_type);
         if progress.as_ref().is_some_and(|p| p.is_watched()) {
             return Ok(None);
         }

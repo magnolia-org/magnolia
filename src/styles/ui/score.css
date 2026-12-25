@@ -1,0 +1,12 @@
+.ui-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--score-color);
+}
+
+.ui-score i {
+  font-size: 0.95em;
+}

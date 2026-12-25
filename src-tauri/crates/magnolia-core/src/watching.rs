@@ -11,7 +11,7 @@ impl Core {
     /// saves a player position and, when the update carries media details, adds
     /// the title to watch history. returns the saved entry, or none when the
     /// player had no usable position yet.
-    pub async fn record_watch_progress(&self, mut update: ProgressUpdate) -> Option<ProgressEntry> {
+    pub fn record_watch_progress(&self, mut update: ProgressUpdate) -> Option<ProgressEntry> {
         // tmdb episodes sharing one anime episode share its file, so they're watched together
         let group = match (update.season, update.episode) {
             (Some(s), Some(e)) => self.episode_group(update.media_id, &update.media_type, s, e),
@@ -21,11 +21,10 @@ impl Core {
             update.season = Some(first.0);
             update.episode = Some(first.1);
         }
-        let entry = self.watch_progress.record(&update).await?;
+        let entry = self.watch_progress.record(&update)?;
         if group.len() > 1 {
             self.watch_progress
-                .mirror_episode(update.media_id, &update.media_type, group[0], &group)
-                .await;
+                .mirror_episode(update.media_id, &update.media_type, group[0], &group);
         }
 
         if let Some(media) = &update.media {
@@ -36,22 +35,22 @@ impl Core {
                 Some((entry.current_season, entry.current_episode, entry.timestamp())),
                 entry.updated_at.unwrap_or_default(),
             );
-            self.watch_history.add_item(item).await;
+            self.watch_history.add(item);
         }
 
         Some(entry)
     }
 
     /// history in display order, each flagged with whether the title is finished.
-    pub async fn watch_history_sorted(&self) -> Vec<WatchHistoryEntry> {
-        let history = self.watch_history.get_history().await;
-        let progress = self.watch_progress.get_all().await;
+    pub fn watch_history_sorted(&self) -> Vec<WatchHistoryEntry> {
+        let history = self.watch_history.get();
+        let progress = self.watch_progress.get_all();
         watch_state::sort_watch_history(history, &progress)
     }
 
     /// where to continue a title. `progress` overrides the saved position, e.g.
     /// when the player hands over "next episode" before anything was saved for it.
-    pub async fn resume_target(
+    pub fn resume_target(
         &self,
         media_id: u32,
         media_type: &str,
@@ -60,7 +59,7 @@ impl Core {
     ) -> Option<ResumeTarget> {
         let mut entry = match progress {
             Some(value) => ProgressEntry::from_value(&value),
-            None => self.watch_progress.get_entry(media_id, media_type).await,
+            None => self.watch_progress.get_entry(media_id, media_type),
         };
         // a split anime episode resumes at its file's first part, and moves on past its last
         if let Some(e) = entry.as_mut() {

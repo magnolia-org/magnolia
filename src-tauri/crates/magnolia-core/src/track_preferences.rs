@@ -1,78 +1,44 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::path::Path;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::storage::JsonFile;
+
+/// the audio and subtitles picked for a torrent. ids are mpv's track ids.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TrackPreference {
-    /// mpv track-list `id` for the preferred audio track.
     pub audio_track_id: Option<i64>,
-    /// language of the preferred audio track, matched when the track id isn't saved or doesn't fit.
-    #[serde(default)]
+    /// matched when the track id isn't saved or doesn't fit
     pub audio_language: Option<String>,
-    /// mpv track-list `id` for the preferred subtitle track.
-    /// `None` when no subtitle is selected or an external subtitle URL is used.
+    /// none without subtitles, or with ones from outside the file
     pub subtitle_track_id: Option<i64>,
-    /// Language tag used to match saved external subtitles across sessions.
+    /// finds subtitles from outside the file again
     pub subtitle_language: Option<String>,
-    /// Sub-delay in seconds (positive = delay, negative = advance).
+    /// seconds, positive to show subtitles later
     pub subtitle_offset: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct PreferencesData {
-    pub torrents: HashMap<String, TrackPreference>,
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SavedPreferences {
+    /// by magnet link
+    torrents: HashMap<String, TrackPreference>,
 }
 
 pub struct TrackPreferencesManager {
-    file_path: PathBuf,
-    data: Arc<RwLock<PreferencesData>>,
+    file: JsonFile<SavedPreferences>,
 }
 
 impl TrackPreferencesManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
-        let file_path = app_data_dir.join("track_preferences.json");
-        let data = if file_path.exists() {
-            let content = fs::read_to_string(&file_path).unwrap_or_default();
-            serde_json::from_str(&content).unwrap_or_default()
-        } else {
-            PreferencesData::default()
-        };
-
-        Self {
-            file_path,
-            data: Arc::new(RwLock::new(data)),
-        }
+    pub fn new(data_dir: &Path) -> Self {
+        Self { file: JsonFile::open(data_dir.join("track_preferences.json")) }
     }
 
-    pub async fn save_preference(
-        &self,
-        magnet_link: String,
-        audio_track_id: Option<i64>,
-        audio_language: Option<String>,
-        subtitle_track_id: Option<i64>,
-        subtitle_language: Option<String>,
-        subtitle_offset: Option<f64>,
-    ) {
-        let mut data = self.data.write().await;
-        
-        data.torrents.insert(magnet_link, TrackPreference {
-            audio_track_id,
-            audio_language,
-            subtitle_track_id,
-            subtitle_language,
-            subtitle_offset,
-        });
-
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
+    pub fn save(&self, magnet_link: String, preference: TrackPreference) {
+        self.file.update(|saved| saved.torrents.insert(magnet_link, preference));
     }
 
-    pub async fn get_preference(&self, magnet_link: &str) -> Option<TrackPreference> {
-        let data = self.data.read().await;
-        data.torrents.get(magnet_link).cloned()
+    pub fn get(&self, magnet_link: &str) -> Option<TrackPreference> {
+        self.file.read(|saved| saved.torrents.get(magnet_link).cloned())
     }
 }

@@ -1,0 +1,20 @@
+.ui-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ui-tag {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 32px;
+  background: var(--fill);
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+  transition: background-color 0.15s ease;
+}
+
+.ui-tag:hover {
+  background: var(--fill-hover);
+}

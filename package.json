@@ -15,21 +15,25 @@
     "sync:runtime": "node ./scripts/sync_runtime_libs.mjs",
     "sync:runtime:mac": "node ./scripts/sync_runtime_libs.mjs --platform darwin",
     "sync:runtime:linux": "node ./scripts/sync_runtime_libs.mjs --platform linux",
-    "sync:runtime:win": "node ./scripts/sync_runtime_libs.mjs --platform win32"
+    "sync:runtime:win": "node ./scripts/sync_runtime_libs.mjs --platform win32",
+    "check": "svelte-check --tsconfig ./tsconfig.json --config ./svelte.config.js"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@tauri-apps/cli": "^2.12.4",
-    "svelte": "^5.57.3",
-    "vite": "^8.3.5"
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.12.4",
-    "@tauri-apps/plugin-dialog": "^2.8.3",
-    "@tauri-apps/plugin-fs": "^2.7.1",
+    "@tauri-apps/api": "~2.13.0",
+    "@tauri-apps/plugin-dialog": "~2.9.0",
     "@tauri-apps/plugin-os": "^2.4.0",
-    "@tauri-apps/plugin-shell": "^2.5.0",
-    "geist": "^1.8.2",
-    "remixicon": "^4.7.0"
+    "country-flag-icons": "^1.6.20",
+    "geist": "^1.10.0",
+    "remixicon": "^4.9.1"
   }
 }

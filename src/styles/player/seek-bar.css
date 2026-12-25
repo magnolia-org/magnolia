@@ -1,0 +1,95 @@
+.seek-bar {
+  position: relative;
+  height: 16px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.seek-bar:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+.seek-segment {
+  --inset: 5px;
+  /* to the next chapter */
+  --gap: 3px;
+
+  position: absolute;
+  top: 0;
+  height: 100%;
+  clip-path: inset(var(--inset) var(--gap) var(--inset) 0 round 6px);
+  transition: clip-path 0.18s var(--ease-out);
+  pointer-events: none;
+}
+
+.seek-segment.last {
+  --gap: 0px;
+}
+
+.seek-bar:is(:hover, .scrubbing) .seek-segment {
+  --inset: 4px;
+}
+
+.seek-bar:is(:hover, .scrubbing) .seek-segment.pointed {
+  --inset: 2px;
+}
+
+/* the last stretch before the playhead fades to a lighter accent */
+.seek-segment > span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background:
+    linear-gradient(
+      90deg,
+      var(--accent-color) calc(var(--played) - 64px),
+      var(--accent-light) var(--played),
+      transparent var(--played)
+    ),
+    var(--available),
+    rgba(255, 255, 255, 0.28);
+}
+
+.seek-thumb {
+  position: absolute;
+  left: var(--played);
+  top: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* stays inside the window at both ends */
+.seek-tooltip {
+  position: absolute;
+  left: clamp(40px, var(--at), 100% - 40px);
+  bottom: calc(100% + 8px);
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(24, 24, 24, 0.96);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  translate: -50%;
+  pointer-events: none;
+}
+
+.seek-tooltip span {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seek-segment {
+    transition: none;
+  }
+}

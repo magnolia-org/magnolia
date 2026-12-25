@@ -1,0 +1,59 @@
+/* the knob stretches while pressed, then glides over as the color fades in */
+.ui-switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ui-switch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-color);
+  opacity: 0;
+  transition: opacity 0.26s ease;
+}
+
+.ui-switch::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: translate 0.34s cubic-bezier(0.3, 1.35, 0.5, 1), width 0.2s ease;
+}
+
+.ui-switch[aria-checked="true"]::before,
+[aria-checked="true"] > .ui-switch::before {
+  opacity: 1;
+}
+
+.ui-switch[aria-checked="true"]::after,
+[aria-checked="true"] > .ui-switch::after {
+  translate: 18px;
+}
+
+.ui-switch:active::after,
+[role="switch"]:active > .ui-switch::after {
+  width: 23px;
+}
+
+.ui-switch[aria-checked="true"]:active::after,
+[aria-checked="true"]:active > .ui-switch::after {
+  translate: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-switch::before,
+  .ui-switch::after {
+    transition: none;
+  }
+}

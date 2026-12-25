@@ -1,0 +1,53 @@
+.popover {
+  position: relative;
+}
+
+.popover.open {
+  z-index: 5;
+}
+
+.popover.open > :is(.ui-button:not(.main), .select-trigger) {
+  background: var(--fill-hover);
+}
+
+.popover-popup {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 8px);
+  max-height: 420px;
+  padding: 6px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+  border-radius: 16px;
+  background: var(--surface-menu);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 40px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity 0.14s ease, transform 0.2s var(--ease-out), visibility 0s 0.16s;
+}
+
+.popover.end > .popover-popup {
+  left: auto;
+  right: 0;
+}
+
+.popover.open > .popover-popup {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+/* opens upwards when the window ends below the button */
+.popover.upwards > .popover-popup {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popover-popup {
+    transition: none;
+  }
+}

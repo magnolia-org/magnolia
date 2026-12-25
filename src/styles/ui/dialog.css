@@ -1,0 +1,30 @@
+/* the element itself is the dimmed backdrop, so both fade together */
+.ui-dialog {
+  outline: none;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  /* the panel starts out larger than the window can fit, which would flash a scrollbar */
+  overflow: hidden;
+  padding: 32px;
+  border: 0;
+  background: rgba(6, 6, 6, 0.82);
+}
+
+.ui-dialog::backdrop {
+  background: none;
+}
+
+.ui-dialog-panel {
+  width: min(100%, var(--dialog-width, 860px));
+  max-height: calc(100vh - 64px);
+  overflow: hidden auto;
+  border-radius: 24px;
+  background: var(--surface-dialog);
+  box-shadow: 0 0 0 1px var(--line), 0 30px 80px rgba(0, 0, 0, 0.7);
+}

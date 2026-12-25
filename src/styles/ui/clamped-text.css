@@ -1,0 +1,22 @@
+/* also covers the lines that don't fit yet while the text opens */
+.clamped-text p {
+  overflow: hidden;
+}
+
+.clamped-text .clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+
+.clamped-text button {
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.clamped-text button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

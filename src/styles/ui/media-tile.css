@@ -1,0 +1,206 @@
+@property --art-zoom {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* a poster whose details fade in on hover. only the art zooms, the tile itself never moves */
+.media-tile {
+  position: relative;
+  flex: none;
+  width: 164px;
+  height: 246px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #161616;
+}
+
+.media-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.media-tile-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.media-tile-open:focus-visible {
+  outline-offset: -2px;
+  border-radius: 14px;
+}
+
+.media-tile-open > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* a transform transition gets a layer of its own in webkit, which hides the text and buttons above it */
+  transform: scale(var(--art-zoom, 1));
+  transition: --art-zoom 0.45s var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .media-tile:is(:hover, :focus-within) .media-tile-open > img {
+    --art-zoom: 1.05;
+  }
+}
+
+.media-tile-text {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 56px 54px 14px 14px;
+  background: linear-gradient(0deg, rgba(8, 8, 8, 0.88), transparent);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.media-tile-text strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #fff;
+}
+
+.media-tile-text .ui-score {
+  margin-left: 10px;
+}
+
+.media-tile-corner,
+.media-tile-play {
+  position: absolute;
+  right: 10px;
+  display: grid;
+  place-items: center;
+}
+
+.media-tile-corner {
+  top: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(14, 14, 14, 0.82);
+  font-size: 17px;
+}
+
+.media-tile-corner:hover {
+  background: #333;
+}
+
+.media-tile-play {
+  bottom: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  box-shadow: inset 0 1px 0 #fff, 0 6px 14px rgba(0, 0, 0, 0.5);
+  font-size: 18px;
+  color: var(--ink);
+}
+
+/* a triangle looks centered a little to the right of its middle */
+.media-tile-play i {
+  margin-left: 3px;
+}
+
+.media-tile :is(.media-tile-text, .media-tile-corner, .media-tile-play) {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.media-tile:is(:hover, :focus-within) :is(.media-tile-text, .media-tile-corner, .media-tile-play) {
+  opacity: 1;
+}
+
+.media-tile.fluid {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+}
+
+.media-tile-no-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, #232323, #171717);
+  font-size: 32px;
+  color: rgba(255, 255, 255, 0.36);
+}
+
+/* a backdrop with the title's logo, which always shows its text */
+.media-tile.wide {
+  width: 336px;
+  height: 189px;
+}
+
+.media-tile.wide .media-tile-text {
+  padding: 70px 72px 16px 16px;
+  opacity: 1;
+}
+
+.media-tile.wide strong {
+  margin-bottom: 6px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  -webkit-line-clamp: 2;
+}
+
+.media-tile-logo {
+  display: block;
+  max-width: 200px;
+  max-height: 44px;
+  margin-bottom: 8px;
+}
+
+/* dark lettering made for light backgrounds */
+.media-tile-logo.invert {
+  filter: brightness(0) invert(1);
+}
+
+.media-tile.wide .media-tile-play {
+  right: 12px;
+  bottom: 14px;
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+
+.media-tile.finished .media-tile-open > img {
+  opacity: 0.6;
+}
+
+.media-tile-watched {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: #fff;
+}
+
+.media-tile-watched i {
+  font-size: 16px;
+}
+
+.media-tile-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.media-tile-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent-color);
+}

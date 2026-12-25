@@ -1,0 +1,54 @@
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.menu-row:is(:hover, :focus-visible) {
+  background: var(--fill);
+}
+
+.menu-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.menu-row:disabled {
+  background: none;
+  opacity: 0.6;
+  cursor: default;
+}
+
+.menu-row span {
+  flex: 1;
+}
+
+.menu-row small {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.menu-row small.warn {
+  color: var(--warn);
+}
+
+.menu-row i {
+  font-size: 18px;
+  color: var(--text-dim);
+}
+
+.menu-row .ri-check-line {
+  color: #fff;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 6px 12px;
+  border: 0;
+  background: var(--line);
+}

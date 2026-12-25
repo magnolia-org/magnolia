@@ -1,0 +1,35 @@
+.scrollbar {
+  position: fixed;
+  right: 0;
+  top: calc(var(--titlebar-height) + 4px);
+  bottom: 12px;
+  width: 14px;
+}
+
+.scrollbar.needless {
+  display: none;
+}
+
+/* wider than it looks, to be easy to grab */
+.scrollbar-thumb {
+  position: relative;
+}
+
+.scrollbar-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.32);
+  /* keeps the edge visible over bright artwork */
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.22);
+  transition: background-color 0.15s ease;
+}
+
+.scrollbar:hover .scrollbar-thumb::after {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.scrollbar .scrollbar-thumb.grabbed::after {
+  background: rgba(255, 255, 255, 0.72);
+}

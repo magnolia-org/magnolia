@@ -1,0 +1,98 @@
+.recommendation-picker {
+  position: absolute;
+  right: 40px;
+  top: calc(var(--hero-height) - 51px);
+  z-index: 2;
+  display: flex;
+  width: 264px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.recommendation-picker button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  font-size: 18px;
+  color: #fff;
+  transition: background-color 0.15s ease;
+}
+
+.recommendation-picker button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.recommendation-picker button:focus-visible {
+  outline-offset: -2px;
+  border-radius: 14px;
+}
+
+.recommendation-picker .up-next {
+  position: relative;
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.up-next img {
+  flex: none;
+  width: 50px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.up-next > span {
+  min-width: 0;
+}
+
+.up-next strong,
+.up-next small {
+  display: block;
+  line-height: 1.25;
+}
+
+.up-next strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.up-next small {
+  margin-top: 1px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* its end brings up the next recommendation, so without motion they only change by hand */
+.up-next-countdown {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.85);
+  transform-origin: 0 50%;
+  animation: up-next-countdown 9s linear;
+}
+
+.home-hero:is(:hover, :focus-within) .up-next-countdown {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .up-next-countdown {
+    display: none;
+  }
+}
+
+@keyframes up-next-countdown {
+  from {
+    transform: scaleX(0);
+  }
+}

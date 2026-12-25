@@ -16,6 +16,11 @@ pub fn extract_info_hash(magnet: &str) -> Option<String> {
         .map(|hash| hash.to_lowercase())
 }
 
+/// the info hash when it is written in hex, which makes it safe to use as a file name.
+pub fn hex_info_hash(magnet: &str) -> Option<String> {
+    extract_info_hash(magnet).filter(|hash| hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 pub fn is_valid_magnet(link: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?i)^magnet:\?xt=urn:[a-z0-9]+:[a-z0-9]{32,}").unwrap())
@@ -68,6 +73,15 @@ mod tests {
             Some("abcdef123456".to_string())
         );
         assert_eq!(extract_info_hash("magnet:?dn=No%20Hash"), None);
+    }
+
+    #[test]
+    fn hex_info_hashes_are_safe_file_names() {
+        let hash = "0123456789ABCDEF0123456789abcdef01234567";
+        let magnet = |hash: &str| format!("magnet:?xt=urn:btih:{hash}&dn=a");
+        assert_eq!(hex_info_hash(&magnet(hash)), Some(hash.to_lowercase()));
+        assert_eq!(hex_info_hash(&magnet("../../../../../../../../../etc/passwd")), None);
+        assert_eq!(hex_info_hash(&magnet("short")), None);
     }
 
     #[test]

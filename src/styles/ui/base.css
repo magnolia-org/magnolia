@@ -1,0 +1,35 @@
+/* a clean start for the redesigned screens. zero specificity, so every component rule wins */
+:where(.app-surface) {
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+:where(.app-surface) :where(button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(.app-surface) :where(input) {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+:where(.app-surface) :where(h2) {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+:where(.app-surface) :where(button, input):focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 3px;
+}

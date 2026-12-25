@@ -1,0 +1,88 @@
+/*
+  loading happens on the title page itself: the art grows to fill the window, the text in
+  between fades, and the play button turns into the loader. stopping plays the move backwards.
+  --pose-top is how far the page is scrolled, since the pose has to end up on screen
+*/
+.title-page {
+  --move: 0.7s var(--ease-glide);
+}
+
+.title-art {
+  transform-origin: 100% 0;
+}
+
+/* one flat color behind the growing art, so its bottom edge never shows */
+.title-page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  transform: translateY(var(--pose-top, 0px));
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.loading-pose.title-page::before {
+  opacity: 1;
+}
+
+.title-art,
+.title-hero,
+.title-name {
+  transition: transform var(--move);
+}
+
+.title-text,
+.title-more-actions,
+.title-body {
+  transition: opacity 0.22s ease 0.3s;
+}
+
+.title-back {
+  transition: opacity 0.2s ease, visibility 0s;
+}
+
+.loading-pose.title-page {
+  overflow: hidden;
+}
+
+.loading-pose .title-art {
+  transform: translate(11.5vw, var(--pose-top, 0px)) scale(var(--art-scale));
+}
+
+.loading-pose .title-hero {
+  transform: translateY(calc(var(--pose-top, 0px) + var(--hero-drop)));
+}
+
+.loading-pose .title-name {
+  transform: translateY(var(--name-drop));
+}
+
+.loading-pose :is(.title-text, .title-body),
+.loading-pose:not(.playing-elsewhere) .title-more-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition-delay: 0s;
+}
+
+.loading-pose .title-status {
+  opacity: 1;
+  transition: opacity 0.3s ease 0.4s;
+}
+
+/* while it loads, the play button is the way out */
+.loading-pose:not(.failed, .playing-elsewhere) .title-back {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0s 0.2s;
+}
+
+.skip-motion :is(.title-art, .title-hero, .title-name, .title-text, .title-more-actions, .title-body, .title-status) {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.title-art, .title-hero, .title-name) {
+    transition: none;
+  }
+}

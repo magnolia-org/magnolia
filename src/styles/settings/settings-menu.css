@@ -1,0 +1,111 @@
+.settings-dim {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: rgba(4, 4, 4, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.settings-dim.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* never scrolls, since that would cut off the lists that open out of it */
+.settings-menu > .popover > .popover-popup {
+  max-height: none;
+  padding: 6px 12px 12px;
+  overflow: visible;
+  border-radius: 22px;
+  background: #131313;
+}
+
+.settings-menu h3 {
+  padding: 12px 12px 8px;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.setting-group {
+  border-radius: 14px;
+  background: #1e1e1e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.setting-group + .setting-group {
+  margin-top: 12px;
+}
+
+.setting-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+button.setting-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.setting-row:first-child {
+  border-radius: 14px 14px 0 0;
+}
+
+.setting-row:last-child {
+  border-radius: 0 0 14px 14px;
+}
+
+.setting-row + .setting-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 46px;
+  height: 1px;
+  background: var(--line);
+}
+
+.setting-row > i:first-child {
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.setting-row > span:not(.ui-switch) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-row small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.setting-row small i {
+  margin-right: -4px;
+  font-size: 18px;
+}
+
+/* the smallest window still fits every row */
+@media (max-height: 780px) {
+  .setting-row {
+    height: 40px;
+  }
+
+  .settings-menu h3 {
+    padding: 9px 12px 6px;
+  }
+}

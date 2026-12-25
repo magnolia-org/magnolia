@@ -1,0 +1,28 @@
+.own-torrent {
+  padding: 10px;
+}
+
+.own-torrent strong {
+  font-weight: 600;
+  color: #fff;
+}
+
+.own-torrent p {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.own-torrent .search-field {
+  margin-top: 14px;
+}
+
+.own-torrent .ui-button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.own-torrent .own-torrent-problem {
+  margin-top: 8px;
+  color: var(--bad);
+}

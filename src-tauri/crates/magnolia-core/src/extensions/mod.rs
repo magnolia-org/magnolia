@@ -1,27 +1,30 @@
-//! Rhai extension system.
+//! extensions: single `.rhai` scripts that add trackers, subtitle sources and debrid services.
 //!
-//! Extensions are single `.rhai` scripts that declare a `manifest()` function
-//! and one entry point: `search(ctx)` for trackers or `fetch_subtitles(ctx)`
-//! for subtitle sources. Scripts live in `<app data dir>/extensions/`, with
-//! install state and per-extension field values in `extensions.json` next to
-//! them. The four original built-in trackers ship as preinstalled extensions.
-//!
-//! a search runs `search(ctx)` once per pass (`ctx.kind` is "episode", "season",
-//! "show" or "movie", with `ctx.query` ready to send), every tracker and pass at
-//! once. a tracker that can't use some passes lists the ones it can in its
-//! manifest's `search_kinds`. results need a `title` and a `magnet_link` or
-//! `info_hash`; everything else is read from the title when left out.
+//! a script describes itself in `manifest()` and does its work in `search(ctx)`,
+//! `fetch_subtitles(ctx)`, or `list_files(ctx)` and `resolve(ctx)`. `host_api` lists the
+//! functions it can call.
 
-pub mod runtime;
+pub mod debrid;
+mod engine;
+mod host_api;
+mod http;
+pub mod manifest;
+mod subtitles;
+pub mod tracker;
 
-use crate::search::PassKind;
-use crate::subtitles::Subtitle;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
-use std::path::PathBuf;
-use tokio::sync::RwLock;
+use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
 
+use crate::files::MediaFile;
+use crate::net::{self, MEGABYTE};
+use crate::storage::{write_atomically, JsonFile};
+use crate::subtitles::{Subtitle, SubtitleRequest};
+pub use debrid::{DebridFile, DebridTorrent};
+use manifest::{ExtensionManifest, ExtensionType};
+
+/// these can be turned off but not removed, and are updated together with the app.
 const PREINSTALLED: &[(&str, &str)] = &[
     ("nyaa", include_str!("../../extensions/nyaa.rhai")),
     ("limetorrents", include_str!("../../extensions/limetorrents.rhai")),
@@ -29,180 +32,48 @@ const PREINSTALLED: &[(&str, &str)] = &[
     ("eztv", include_str!("../../extensions/eztv.rhai")),
     ("torbox", include_str!("../../extensions/torbox.rhai")),
 ];
+const PREINSTALLED_ORIGIN: &str = "preinstalled";
+const MAX_SCRIPT_BYTES: usize = MEGABYTE;
 
+/// what is remembered about an installed extension.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FieldDef {
-    pub key: String,
-    #[serde(default)]
-    pub label: Option<String>,
-    #[serde(rename = "type", default = "default_field_type")]
-    pub field_type: String, // text | number | checkbox | select
-    #[serde(default)]
-    pub hidden: bool,
-    #[serde(default)]
-    pub placeholder: Option<String>,
-    #[serde(default)]
-    pub options: Option<Vec<String>>,
-    #[serde(default)]
-    pub default: Option<serde_json::Value>,
-}
-
-fn default_field_type() -> String {
-    "text".to_string()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ExtensionManifest {
-    pub name: String,
-    #[serde(default)]
-    pub version: Option<String>,
-    #[serde(default)]
-    pub author: Option<String>,
-    /// 64x64 icon, base64-encoded PNG.
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(rename = "type")]
-    pub ext_type: String, // "tracker" | "subtitles"
-    #[serde(default)]
-    pub tracker_name: Option<String>,
-    #[serde(default)]
-    pub is_anime: Option<bool>,
-    #[serde(default)]
-    pub subtitle_source_name: Option<String>,
-    #[serde(default)]
-    pub can_auto_fetch: Option<bool>,
-    #[serde(default)]
-    pub debrid_name: Option<String>,
-    /// the search passes a tracker answers; none means all of them
-    #[serde(default)]
-    pub search_kinds: Option<Vec<String>>,
-    #[serde(default)]
-    pub fields: Vec<FieldDef>,
-}
-
-impl ExtensionManifest {
-    pub fn supports_kind(&self, kind: PassKind) -> bool {
-        self.search_kinds
-            .as_ref()
-            .map_or(true, |kinds| kinds.iter().any(|k| k == kind.as_str()))
-    }
-
-    pub fn validate(&self) -> Result<(), String> {
-        if self.name.trim().is_empty() {
-            return Err("manifest: 'name' is required".to_string());
-        }
-        match self.ext_type.as_str() {
-            "tracker" => {
-                if self.tracker_name.as_deref().map_or(true, |s| s.trim().is_empty()) {
-                    return Err("manifest: 'tracker_name' is required for tracker extensions".to_string());
-                }
-                if self.is_anime.is_none() {
-                    return Err("manifest: 'is_anime' is required for tracker extensions".to_string());
-                }
-                if let Some(kind) = self
-                    .search_kinds
-                    .iter()
-                    .flatten()
-                    .find(|k| PassKind::parse(k).is_none())
-                {
-                    return Err(format!(
-                        "manifest: unknown search kind '{}', expected episode, season, show or movie",
-                        kind
-                    ));
-                }
-            }
-            "subtitles" => {
-                if self
-                    .subtitle_source_name
-                    .as_deref()
-                    .map_or(true, |s| s.trim().is_empty())
-                {
-                    return Err(
-                        "manifest: 'subtitle_source_name' is required for subtitle extensions"
-                            .to_string(),
-                    );
-                }
-                if self.can_auto_fetch.is_none() {
-                    return Err(
-                        "manifest: 'can_auto_fetch' is required for subtitle extensions".to_string(),
-                    );
-                }
-            }
-            "debrid" => {
-                if self
-                    .debrid_name
-                    .as_deref()
-                    .map_or(true, |s| s.trim().is_empty())
-                {
-                    return Err(
-                        "manifest: 'debrid_name' is required for debrid extensions".to_string(),
-                    );
-                }
-            }
-            other => {
-                return Err(format!(
-                    "manifest: 'type' must be 'tracker', 'subtitles' or 'debrid', got '{}'",
-                    other
-                ))
-            }
-        }
-        let mut seen = std::collections::HashSet::new();
-        for field in &self.fields {
-            if field.key.trim().is_empty() {
-                return Err("manifest: field 'key' must not be empty".to_string());
-            }
-            if !seen.insert(field.key.clone()) {
-                return Err(format!("manifest: duplicate field key '{}'", field.key));
-            }
-            match field.field_type.as_str() {
-                "text" | "number" | "checkbox" => {}
-                "select" => {
-                    if field.options.as_ref().map_or(true, |o| o.is_empty()) {
-                        return Err(format!(
-                            "manifest: select field '{}' needs non-empty 'options'",
-                            field.key
-                        ));
-                    }
-                }
-                other => {
-                    return Err(format!(
-                        "manifest: field '{}' has unknown type '{}'",
-                        field.key, other
-                    ))
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ExtensionRecord {
+struct Installation {
     id: String,
-    origin: String, // "preinstalled" | "file:<path>" | "url:<url>"
+    /// "preinstalled", "file:<path>" or "url:<url>"
+    origin: String,
     enabled: bool,
+    /// the user's settings, which can hold api keys
     #[serde(default)]
     field_values: HashMap<String, String>,
 }
 
+impl Installation {
+    fn new(id: &str, origin: String) -> Self {
+        Self { id: id.to_string(), origin, enabled: true, field_values: HashMap::new() }
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct StateFile {
+struct SavedExtensions {
     #[serde(default)]
-    seeded: bool,
-    #[serde(default)]
-    extensions: Vec<ExtensionRecord>,
+    extensions: Vec<Installation>,
+}
+
+#[derive(Clone)]
+struct Script {
+    manifest: ExtensionManifest,
+    source: String,
 }
 
 #[derive(Clone)]
 pub struct LoadedExtension {
     pub id: String,
-    pub origin: String,
-    pub enabled: bool,
     pub manifest: ExtensionManifest,
     pub field_values: HashMap<String, String>,
     pub source: String,
 }
 
+/// an extension as the settings show it.
 #[derive(Serialize)]
 pub struct ExtensionInfo {
     pub id: String,
@@ -212,432 +83,249 @@ pub struct ExtensionInfo {
     pub field_values: HashMap<String, String>,
 }
 
-impl From<&LoadedExtension> for ExtensionInfo {
-    fn from(ext: &LoadedExtension) -> Self {
-        Self {
-            id: ext.id.clone(),
-            origin: ext.origin.clone(),
-            enabled: ext.enabled,
-            manifest: ext.manifest.clone(),
-            field_values: ext.field_values.clone(),
+pub struct ExtensionManager {
+    /// holds the scripts, by id
+    dir: PathBuf,
+    saved: JsonFile<SavedExtensions>,
+    scripts: RwLock<HashMap<String, Script>>,
+}
+
+impl ExtensionManager {
+    pub fn new(data_dir: &Path) -> std::io::Result<Self> {
+        let dir = data_dir.join("extensions");
+        std::fs::create_dir_all(&dir)?;
+        let saved = JsonFile::<SavedExtensions>::open(dir.join("extensions.json"));
+
+        saved.update(|saved| {
+            for (id, _) in PREINSTALLED {
+                match saved.extensions.iter_mut().find(|installed| installed.id == *id) {
+                    Some(installed) => installed.origin = PREINSTALLED_ORIGIN.to_string(),
+                    None => saved.extensions.push(Installation::new(id, PREINSTALLED_ORIGIN.to_string())),
+                }
+            }
+        });
+        let ids: Vec<String> = saved.read(|saved| saved.extensions.iter().map(|installed| installed.id.clone()).collect());
+        let scripts = ids
+            .into_iter()
+            .filter_map(|id| {
+                let script = load_script(&dir, &id).inspect_err(|e| log::error!("extension {id}: {e}")).ok()?;
+                Some((id, script))
+            })
+            .collect();
+        Ok(Self { dir, saved, scripts: RwLock::new(scripts) })
+    }
+
+    pub fn list(&self) -> Vec<ExtensionInfo> {
+        self.select(|_, _| true)
+            .into_iter()
+            .map(|(installed, script)| ExtensionInfo {
+                id: installed.id,
+                origin: installed.origin,
+                enabled: installed.enabled,
+                field_values: installed.field_values,
+                manifest: script.manifest,
+            })
+            .collect()
+    }
+
+    /// the extensions of one type that are turned on.
+    pub fn enabled(&self, ext_type: ExtensionType) -> Vec<LoadedExtension> {
+        self.select(|installed, script| installed.enabled && script.manifest.ext_type == ext_type)
+            .into_iter()
+            .map(|(installed, script)| LoadedExtension {
+                id: installed.id,
+                field_values: installed.field_values,
+                manifest: script.manifest,
+                source: script.source,
+            })
+            .collect()
+    }
+
+    pub fn enabled_debrid(&self, id: &str) -> Option<LoadedExtension> {
+        self.enabled(ExtensionType::Debrid).into_iter().find(|extension| extension.id == id)
+    }
+
+    fn select(&self, matches: impl Fn(&Installation, &Script) -> bool) -> Vec<(Installation, Script)> {
+        let scripts = self.scripts.read().unwrap_or_else(PoisonError::into_inner);
+        self.saved.read(|saved| {
+            let with_script = saved.extensions.iter().filter_map(|installed| Some((installed, scripts.get(&installed.id)?)));
+            with_script
+                .filter(|(installed, script)| matches(installed, script))
+                .map(|(installed, script)| (installed.clone(), script.clone()))
+                .collect()
+        })
+    }
+
+    pub async fn install_from_path(&self, path: &str) -> Result<(), String> {
+        let file = std::fs::File::open(path).map_err(|e| format!("failed to open {path}: {e}"))?;
+        let script = net::read_limited(file, MAX_SCRIPT_BYTES).map_err(|e| format!("failed to read {path}: {e}"))?;
+        self.install(script, format!("file:{path}")).await
+    }
+
+    pub async fn install_from_url(&self, url: &str) -> Result<(), String> {
+        if !is_private_connection(url) {
+            return Err("Extensions can only be installed from https links".to_string());
         }
+        let script = net::download(url, MAX_SCRIPT_BYTES).await.map_err(|e| format!("download failed: {e}"))?;
+        self.install(script, format!("url:{url}")).await
+    }
+
+    /// adds an extension, or updates the one with the same name.
+    async fn install(&self, script: Vec<u8>, origin: String) -> Result<(), String> {
+        let source = String::from_utf8(script).map_err(|_| "the script isn't a text file")?;
+        let script = run_blocking(move || {
+            let manifest = engine::read_manifest(&source)?;
+            Ok(Script { manifest, source })
+        })
+        .await?;
+
+        let id = slugify(&script.manifest.name);
+        if PREINSTALLED.iter().any(|(preinstalled, _)| *preinstalled == id) {
+            return Err(format!("{} is already part of Magnolia and can't be replaced", script.manifest.name));
+        }
+        write_atomically(&script_path(&self.dir, &id), script.source.as_bytes())
+            .map_err(|e| format!("failed to save the extension: {e}"))?;
+
+        self.scripts.write().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), script);
+        self.saved.update(|saved| match saved.extensions.iter_mut().find(|installed| installed.id == id) {
+            Some(installed) => {
+                installed.origin = origin;
+                installed.enabled = true;
+            }
+            None => saved.extensions.push(Installation::new(&id, origin)),
+        });
+        Ok(())
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), String> {
+        if PREINSTALLED.iter().any(|(preinstalled, _)| *preinstalled == id) {
+            return Err("Preinstalled extensions can't be removed, only turned off".to_string());
+        }
+        // also makes sure that `id` is a file name magnolia gave out
+        self.change(id, |_| {})?;
+        self.saved.update(|saved| saved.extensions.retain(|installed| installed.id != id));
+        self.scripts.write().unwrap_or_else(PoisonError::into_inner).remove(id);
+        std::fs::remove_file(script_path(&self.dir, id)).map_err(|e| format!("failed to delete the script: {e}"))
+    }
+
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {
+        self.change(id, |installed| installed.enabled = enabled)
+    }
+
+    pub fn set_field_values(&self, id: &str, values: HashMap<String, String>) -> Result<(), String> {
+        self.change(id, |installed| installed.field_values = values)
+    }
+
+    fn change(&self, id: &str, change: impl FnOnce(&mut Installation)) -> Result<(), String> {
+        self.saved.update(|saved| {
+            let installed = saved.extensions.iter_mut().find(|installed| installed.id == id);
+            change(installed.ok_or_else(|| format!("the extension '{id}' isn't installed"))?);
+            Ok(())
+        })
+    }
+
+    /// asks every subtitle extension at once. `automatic` picks the ones that may run without
+    /// being asked, otherwise only the others run.
+    pub async fn fetch_subtitles(&self, request: SubtitleRequest, automatic: bool) -> Vec<Subtitle> {
+        let mut sources = self.enabled(ExtensionType::Subtitles);
+        sources.retain(|source| source.manifest.can_auto_fetch.unwrap_or(false) == automatic);
+
+        let fetches = sources.into_iter().map(|source| {
+            let request = request.clone();
+            async move {
+                let id = source.id.clone();
+                run_blocking(move || subtitles::fetch(&source, &request))
+                    .await
+                    .inspect_err(|e| log::warn!("subtitle extension {id}: {e}"))
+                    .unwrap_or_default()
+            }
+        });
+        futures_util::future::join_all(fetches).await.concat()
+    }
+
+    pub async fn list_debrid_files(&self, id: &str, torrent: DebridTorrent) -> Result<Vec<MediaFile>, String> {
+        let extension = self.require_debrid(id)?;
+        run_blocking(move || debrid::list_files(&extension, &torrent)).await
+    }
+
+    pub async fn resolve_debrid_stream(&self, id: &str, file: DebridFile) -> Result<String, String> {
+        let extension = self.require_debrid(id)?;
+        run_blocking(move || debrid::resolve(&extension, &file)).await
+    }
+
+    fn require_debrid(&self, id: &str) -> Result<LoadedExtension, String> {
+        self.enabled_debrid(id).ok_or_else(|| format!("the streaming client '{id}' isn't available"))
+    }
+}
+
+/// scripts block while they wait for a site, which the async runtime can't have.
+pub(crate) async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| format!("the extension crashed: {e}"))?
+}
+
+fn load_script(dir: &Path, id: &str) -> Result<Script, String> {
+    let source = match PREINSTALLED.iter().find(|(preinstalled, _)| *preinstalled == id) {
+        Some((_, source)) => source.to_string(),
+        None => std::fs::read_to_string(script_path(dir, id)).map_err(|e| format!("failed to read the script: {e}"))?,
+    };
+    Ok(Script { manifest: engine::read_manifest(&source)?, source })
+}
+
+fn script_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.rhai"))
+}
+
+/// whether nobody on the way could swap the script for their own.
+fn is_private_connection(url: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else { return false };
+    match url.scheme() {
+        "https" => true,
+        "http" => matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")),
+        _ => false,
     }
 }
 
 fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    let mut last_dash = true;
-    for c in name.to_lowercase().chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c);
-            last_dash = false;
-        } else if !last_dash {
-            slug.push('-');
-            last_dash = true;
-        }
-    }
-    let slug = slug.trim_matches('-').to_string();
-    if slug.is_empty() {
+    let name = name.to_lowercase();
+    let words: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect();
+    if words.is_empty() {
         "extension".to_string()
     } else {
-        slug
-    }
-}
-
-pub struct ExtensionManager {
-    dir: PathBuf,
-    state_path: PathBuf,
-    extensions: RwLock<Vec<LoadedExtension>>,
-}
-
-impl ExtensionManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
-        let dir = app_data_dir.join("extensions");
-        let _ = fs::create_dir_all(&dir);
-        let state_path = dir.join("extensions.json");
-
-        let mut state: StateFile = if state_path.exists() {
-            fs::read_to_string(&state_path)
-                .ok()
-                .and_then(|c| serde_json::from_str(&c).ok())
-                .unwrap_or_default()
-        } else {
-            StateFile::default()
-        };
-
-        // Preinstalled extensions are always present (they can be disabled
-        // but not uninstalled). Keep their script files in sync with the
-        // bundled versions so app updates ship fixes, preserving the user's
-        // enabled state and field values.
-        for (id, source) in PREINSTALLED {
-            let path = dir.join(format!("{}.rhai", id));
-            let needs_write = fs::read_to_string(&path)
-                .map(|current| current != *source)
-                .unwrap_or(true);
-            if needs_write {
-                if let Err(e) = fs::write(&path, source) {
-                    log::error!("failed to seed extension {}: {}", id, e);
-                    continue;
-                }
-            }
-            if let Some(record) = state.extensions.iter_mut().find(|r| r.id == *id) {
-                record.origin = "preinstalled".to_string();
-            } else {
-                state.extensions.push(ExtensionRecord {
-                    id: id.to_string(),
-                    origin: "preinstalled".to_string(),
-                    enabled: true,
-                    field_values: HashMap::new(),
-                });
-            }
-        }
-        state.seeded = true;
-
-        let mut loaded = Vec::new();
-        for record in &state.extensions {
-            let path = dir.join(format!("{}.rhai", record.id));
-            let source = match fs::read_to_string(&path) {
-                Ok(s) => s,
-                Err(e) => {
-                    log::error!("extension {}: failed to read script: {}", record.id, e);
-                    continue;
-                }
-            };
-            match runtime::parse_manifest(&source) {
-                Ok(manifest) => loaded.push(LoadedExtension {
-                    id: record.id.clone(),
-                    origin: record.origin.clone(),
-                    enabled: record.enabled,
-                    manifest,
-                    field_values: record.field_values.clone(),
-                    source,
-                }),
-                Err(e) => log::error!("extension {}: {}", record.id, e),
-            }
-        }
-
-        let manager = Self {
-            dir,
-            state_path,
-            extensions: RwLock::new(loaded),
-        };
-        manager.save_state_from(&state.extensions);
-        manager
-    }
-
-    fn save_state_from(&self, records: &[ExtensionRecord]) {
-        let state = StateFile {
-            seeded: true,
-            extensions: records.to_vec(),
-        };
-        match serde_json::to_string_pretty(&state) {
-            Ok(content) => {
-                if let Err(e) = fs::write(&self.state_path, content) {
-                    log::error!("failed to write extensions state: {}", e);
-                }
-            }
-            Err(e) => log::error!("failed to serialize extensions state: {}", e),
-        }
-    }
-
-    async fn save_state(&self) {
-        let exts = self.extensions.read().await;
-        let records: Vec<ExtensionRecord> = exts
-            .iter()
-            .map(|e| ExtensionRecord {
-                id: e.id.clone(),
-                origin: e.origin.clone(),
-                enabled: e.enabled,
-                field_values: e.field_values.clone(),
-            })
-            .collect();
-        self.save_state_from(&records);
-    }
-
-    pub async fn list(&self) -> Vec<ExtensionInfo> {
-        self.extensions.read().await.iter().map(Into::into).collect()
-    }
-
-    pub async fn get(&self, id: &str) -> Option<LoadedExtension> {
-        self.extensions
-            .read()
-            .await
-            .iter()
-            .find(|e| e.id == id)
-            .cloned()
-    }
-
-    pub async fn enabled_trackers(&self) -> Vec<LoadedExtension> {
-        self.extensions
-            .read()
-            .await
-            .iter()
-            .filter(|e| e.enabled && e.manifest.ext_type == "tracker")
-            .cloned()
-            .collect()
-    }
-
-    pub async fn enabled_subtitle_extensions(&self) -> Vec<LoadedExtension> {
-        self.extensions
-            .read()
-            .await
-            .iter()
-            .filter(|e| e.enabled && e.manifest.ext_type == "subtitles")
-            .cloned()
-            .collect()
-    }
-
-    /// Install (or update) an extension from script source. The manifest must
-    /// already be parsed and validated by the caller (off the async runtime).
-    pub async fn install(
-        &self,
-        source: String,
-        manifest: ExtensionManifest,
-        origin: String,
-    ) -> Result<ExtensionInfo, String> {
-        let id = slugify(&manifest.name);
-        if PREINSTALLED.iter().any(|(pid, _)| *pid == id) {
-            return Err(format!(
-                "'{}' collides with a preinstalled extension and can't be replaced",
-                manifest.name
-            ));
-        }
-        let path = self.dir.join(format!("{}.rhai", id));
-        fs::write(&path, &source).map_err(|e| format!("failed to write extension: {}", e))?;
-
-        {
-            let mut exts = self.extensions.write().await;
-            if let Some(existing) = exts.iter_mut().find(|e| e.id == id) {
-                existing.manifest = manifest;
-                existing.source = source;
-                existing.origin = origin;
-                existing.enabled = true;
-            } else {
-                exts.push(LoadedExtension {
-                    id: id.clone(),
-                    origin,
-                    enabled: true,
-                    manifest,
-                    field_values: HashMap::new(),
-                    source,
-                });
-            }
-        }
-        self.save_state().await;
-        let ext = self.get(&id).await.ok_or("extension vanished after install")?;
-        Ok((&ext).into())
-    }
-
-    pub async fn remove(&self, id: &str) -> Result<(), String> {
-        {
-            let mut exts = self.extensions.write().await;
-            let ext = exts
-                .iter()
-                .find(|e| e.id == id)
-                .ok_or_else(|| format!("extension '{}' not found", id))?;
-            if ext.origin == "preinstalled" {
-                return Err(
-                    "Preinstalled extensions can't be removed — disable them instead.".to_string(),
-                );
-            }
-            exts.retain(|e| e.id != id);
-        }
-        let _ = fs::remove_file(self.dir.join(format!("{}.rhai", id)));
-        self.save_state().await;
-        Ok(())
-    }
-
-    pub async fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), String> {
-        {
-            let mut exts = self.extensions.write().await;
-            let ext = exts
-                .iter_mut()
-                .find(|e| e.id == id)
-                .ok_or_else(|| format!("extension '{}' not found", id))?;
-            ext.enabled = enabled;
-        }
-        self.save_state().await;
-        Ok(())
-    }
-
-    pub async fn set_field_values(
-        &self,
-        id: &str,
-        values: HashMap<String, String>,
-    ) -> Result<(), String> {
-        {
-            let mut exts = self.extensions.write().await;
-            let ext = exts
-                .iter_mut()
-                .find(|e| e.id == id)
-                .ok_or_else(|| format!("extension '{}' not found", id))?;
-            ext.field_values = values;
-        }
-        self.save_state().await;
-        Ok(())
-    }
-}
-
-async fn parse_manifest_blocking(source: String) -> Result<(String, ExtensionManifest), String> {
-    // Manifest parsing executes script top-level code, which may (badly) call
-    // blocking host functions — keep it off the async runtime.
-    tokio::task::spawn_blocking(move || {
-        let manifest = runtime::parse_manifest(&source)?;
-        Ok((source, manifest))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-// install, subtitles and debrid
-
-impl ExtensionManager {
-    pub async fn install_from_path(&self, path: &str) -> Result<ExtensionInfo, String> {
-        let source = fs::read_to_string(path).map_err(|e| format!("failed to read {}: {}", path, e))?;
-        let (source, manifest) = parse_manifest_blocking(source).await?;
-        self.install(source, manifest, format!("file:{}", path)).await
-    }
-
-    pub async fn install_from_url(&self, url: &str) -> Result<ExtensionInfo, String> {
-        if !url.starts_with("http://") && !url.starts_with("https://") {
-            return Err("URL must start with http:// or https://".to_string());
-        }
-        let response = reqwest::get(url)
-            .await
-            .map_err(|e| format!("download failed: {}", e))?;
-        if !response.status().is_success() {
-            return Err(format!("download failed: HTTP {}", response.status()));
-        }
-        let source = response
-            .text()
-            .await
-            .map_err(|e| format!("failed to read response: {}", e))?;
-        if source.len() > 1_048_576 {
-            return Err("extension script too large (max 1 MB)".to_string());
-        }
-        let (source, manifest) = parse_manifest_blocking(source).await?;
-        self.install(source, manifest, format!("url:{}", url)).await
-    }
-
-    /// Run subtitle extensions for the given media. With `auto_only`, only
-    /// extensions whose manifest declares `can_auto_fetch: true` run (used when
-    /// playback starts); otherwise only manual ones run (the "Fetch Subtitles"
-    /// button in the player).
-    pub async fn fetch_subtitles(
-        &self,
-        tmdb_id: String,
-        imdb_id: Option<String>,
-        media_type: String,
-        season: Option<u32>,
-        episode: Option<u32>,
-        auto_only: bool,
-    ) -> Vec<Subtitle> {
-        let extensions: Vec<LoadedExtension> = self
-            .enabled_subtitle_extensions()
-            .await
-            .into_iter()
-            .filter(|e| e.manifest.can_auto_fetch.unwrap_or(false) == auto_only)
-            .collect();
-
-        let mut handles = Vec::new();
-        for ext in extensions {
-            let ctx = runtime::SubtitleFetchContext {
-                tmdb_id: tmdb_id.clone(),
-                imdb_id: imdb_id.clone(),
-                media_type: media_type.clone(),
-                season,
-                episode,
-            };
-            handles.push(tokio::task::spawn_blocking(move || {
-                runtime::run_subtitle_fetch(&ext.id, &ext.source, &ext.manifest, &ext.field_values, &ctx)
-                    .map_err(|e| (ext.id.clone(), e))
-            }));
-        }
-
-        let mut all = Vec::new();
-        for handle in handles {
-            match handle.await {
-                Ok(Ok(subs)) => all.extend(subs),
-                Ok(Err((id, e))) => log::warn!("subtitle extension {} failed: {}", id, e),
-                Err(e) => log::warn!("subtitle extension task panicked: {}", e),
-            }
-        }
-        all
-    }
-
-    async fn require_debrid(&self, ext_id: &str) -> Result<LoadedExtension, String> {
-        let ext = self
-            .get(ext_id)
-            .await
-            .ok_or_else(|| format!("streaming client '{}' is not installed", ext_id))?;
-        if ext.manifest.ext_type != "debrid" {
-            return Err(format!("'{}' is not a debrid extension", ext_id));
-        }
-        if !ext.enabled {
-            return Err(format!("streaming client '{}' is disabled", ext.manifest.name));
-        }
-        Ok(ext)
-    }
-
-    /// Ask a debrid extension for the files in a magnet's torrent. Magnolia runs
-    /// its own automatic/manual file selection over the returned list — the
-    /// extension does not pick a file itself.
-    pub async fn list_debrid_files(
-        &self,
-        ext_id: &str,
-        ctx: runtime::DebridListContext,
-    ) -> Result<Vec<runtime::DebridFile>, String> {
-        let ext = self.require_debrid(ext_id).await?;
-        tokio::task::spawn_blocking(move || {
-            runtime::run_debrid_list_files(&ext.source, &ext.manifest, &ext.field_values, &ctx)
-        })
-        .await
-        .map_err(|e| format!("debrid list_files task panicked: {}", e))?
-    }
-
-    /// Resolve the file Magnolia already selected (`ctx.file_id`, from
-    /// `list_debrid_files`) to a directly-playable HTTP stream URL. Used when the
-    /// user picks a debrid service as their streaming client instead of the
-    /// built-in torrent pipeline.
-    pub async fn resolve_debrid_stream(
-        &self,
-        ext_id: &str,
-        ctx: runtime::DebridResolveContext,
-    ) -> Result<String, String> {
-        let ext = self.require_debrid(ext_id).await?;
-        tokio::task::spawn_blocking(move || {
-            runtime::run_debrid_resolve(&ext.source, &ext.manifest, &ext.field_values, &ctx)
-        })
-        .await
-        .map_err(|e| format!("debrid resolve task panicked: {}", e))?
+        words.join("-")
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::tracker::TrackerSearch;
     use super::*;
+    use crate::search::{PassKind, SearchResult};
 
-    #[test]
-    fn preinstalled_manifests_parse_and_ids_match() {
-        for (id, source) in PREINSTALLED {
-            let manifest = runtime::parse_manifest(source)
-                .unwrap_or_else(|e| panic!("{}: {}", id, e));
-            // Trackers and debrid services both ship preinstalled.
-            assert!(
-                matches!(manifest.ext_type.as_str(), "tracker" | "debrid"),
-                "{}",
-                id
-            );
-            assert_eq!(&slugify(&manifest.name), id);
+    const SCRIPT: &str = r#"
+        fn manifest() { #{ name: "My Tracker", type: "tracker", tracker_name: "Mine", is_anime: false } }
+        fn search(ctx) { [#{ title: "Show S01E02 1080p", info_hash: "0123456789abcdef0123456789abcdef01234567" }] }
+    "#;
+
+    fn extension(source: &str) -> LoadedExtension {
+        let manifest = engine::read_manifest(source).unwrap();
+        LoadedExtension {
+            id: slugify(&manifest.name),
+            manifest,
+            field_values: HashMap::new(),
+            source: source.to_string(),
         }
     }
 
-    fn run_search(id: &str, query: &str, imdb_id: Option<&str>) -> Vec<crate::search::SearchResult> {
-        let (_, source) = PREINSTALLED.iter().find(|(i, _)| *i == id).unwrap();
-        let manifest = runtime::parse_manifest(source).unwrap();
-        let ctx = runtime::TrackerSearchContext {
+    fn preinstalled(id: &str) -> LoadedExtension {
+        extension(PREINSTALLED.iter().find(|(other, _)| *other == id).unwrap().1)
+    }
+
+    fn show_search(query: &str, imdb_id: Option<&str>) -> TrackerSearch {
+        TrackerSearch {
             query: query.to_string(),
-            kind: "show".to_string(),
+            kind: PassKind::Show,
             title: query.to_string(),
             anime: None,
             year: None,
@@ -645,97 +333,121 @@ mod tests {
             imdb_id: imdb_id.map(String::from),
             season: None,
             episode: None,
-        };
-        runtime::run_tracker_search(source, &manifest, &HashMap::new(), &ctx)
-            .unwrap_or_else(|e| panic!("{}: {}", id, e))
+        }
     }
 
-    // Live network tests — run with: cargo test -- --ignored
+    fn search(id: &str, query: &str, imdb_id: Option<&str>) -> Vec<SearchResult> {
+        tracker::search(&preinstalled(id), &show_search(query, imdb_id)).unwrap()
+    }
+
+    #[test]
+    fn preinstalled_extensions_are_valid() {
+        for (id, source) in PREINSTALLED {
+            assert_eq!(extension(source).id, *id);
+        }
+    }
+
+    #[tokio::test]
+    async fn installed_extensions_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("mine.rhai");
+        std::fs::write(&script, SCRIPT).unwrap();
+        let manager = ExtensionManager::new(dir.path()).unwrap();
+        manager.install_from_path(script.to_str().unwrap()).await.unwrap();
+        manager.set_field_values("my-tracker", HashMap::from([("key".into(), "secret".into())])).unwrap();
+        manager.set_enabled("nyaa", false).unwrap();
+
+        let manager = ExtensionManager::new(dir.path()).unwrap();
+        let trackers = manager.enabled(ExtensionType::Tracker);
+        let mine = trackers.iter().find(|tracker| tracker.id == "my-tracker").unwrap();
+        assert_eq!(mine.field_values["key"], "secret");
+        assert!(!trackers.iter().any(|tracker| tracker.id == "nyaa"));
+        assert_eq!(tracker::search(mine, &show_search("show", None)).unwrap()[0].release.episode, Some(2));
+
+        manager.remove("my-tracker").unwrap();
+        assert!(manager.remove("nyaa").is_err());
+        assert!(manager.remove("../extensions").is_err());
+        assert_eq!(manager.list().len(), PREINSTALLED.len());
+    }
+
+    #[test]
+    fn broken_manifests_are_refused() {
+        let error = |body: &str| engine::read_manifest(&format!("fn manifest() {{ #{{ {body} }} }}")).unwrap_err();
+        assert!(error(r#"name: "a", type: "virus""#).contains("virus"));
+        assert!(error(r#"name: "a", type: "tracker", is_anime: true"#).contains("tracker_name"));
+        assert!(error(r#"name: "", type: "debrid", debrid_name: "b""#).contains("name"));
+    }
+
+    #[test]
+    fn scripts_that_never_end_are_stopped() {
+        assert!(engine::read_manifest("fn manifest() { loop {} }").is_err());
+    }
+
+    #[test]
+    fn installing_needs_a_private_connection() {
+        assert!(is_private_connection("https://example.com/a.rhai"));
+        assert!(is_private_connection("http://localhost:8000/a.rhai"));
+        assert!(!is_private_connection("http://example.com/a.rhai"));
+        assert!(!is_private_connection("file:///a.rhai"));
+    }
+
+    // these ask the real sites: cargo test -p magnolia-core -- --ignored
     #[test]
     #[ignore]
     fn live_nyaa_search() {
-        let results = run_search("nyaa", "one piece", None);
+        let results = search("nyaa", "one piece", None);
         assert!(!results.is_empty());
-        assert!(results[0].magnet_link.starts_with("magnet:"));
-        // the .torrent link lets playback skip resolving the magnet
-        assert!(results.iter().all(|r| r
-            .torrent_url
-            .as_deref()
-            .is_some_and(|u| u.starts_with("https://nyaa.si/download/") && u.ends_with(".torrent"))));
-        // Nyaa's RSS ignores paging — make sure we don't fetch duplicates
-        let unique: std::collections::HashSet<&str> =
-            results.iter().map(|r| r.magnet_link.as_str()).collect();
-        assert_eq!(unique.len(), results.len(), "duplicate results from nyaa");
+        for result in &results {
+            let url = result.torrent_url.as_deref().unwrap();
+            assert!(url.starts_with("https://nyaa.si/download/") && url.ends_with(".torrent"));
+        }
+        let unique: std::collections::HashSet<_> = results.iter().map(|result| &result.magnet_link).collect();
+        assert_eq!(unique.len(), results.len());
     }
 
     #[test]
     #[ignore]
     fn live_piratebay_search() {
-        let results = run_search("thepiratebay", "breaking bad", Some("tt0903747"));
-        assert!(!results.is_empty());
-        assert!(results[0].magnet_link.starts_with("magnet:"));
+        assert!(!search("thepiratebay", "breaking bad", Some("tt0903747")).is_empty());
     }
 
     #[test]
     #[ignore]
     fn live_eztv_search() {
-        let results = run_search("eztv", "breaking bad", Some("tt0903747"));
-        assert!(!results.is_empty());
+        assert!(!search("eztv", "breaking bad", Some("tt0903747")).is_empty());
     }
 
-    // Dev helper for extension authors: validates an arbitrary script.
-    // MAGNOLIA_EXT_SCRIPT=/path/to/ext.rhai cargo test validate_external_script -- --ignored --nocapture
-    #[test]
-    #[ignore]
-    fn validate_external_script() {
-        let Some(path) = std::env::var_os("MAGNOLIA_EXT_SCRIPT") else {
-            println!("MAGNOLIA_EXT_SCRIPT not set, skipping");
-            return;
-        };
-        let source = std::fs::read_to_string(&path).expect("failed to read script");
-        let manifest = runtime::parse_manifest(&source).expect("manifest error");
-        println!("manifest OK: {} v{} ({})", manifest.name, manifest.version.as_deref().unwrap_or("?"), manifest.ext_type);
-
-        if manifest.ext_type == "tracker" {
-            let ctx = runtime::TrackerSearchContext {
-                query: "breaking bad S01E02".to_string(),
-                kind: "episode".to_string(),
-                title: "breaking bad".to_string(),
-                anime: None,
-                year: Some(2008),
-                media_type: Some("tv".to_string()),
-                imdb_id: Some("tt0903747".to_string()),
-                season: Some(1),
-                episode: Some(2),
-            };
-            let results = runtime::run_tracker_search(&source, &manifest, &HashMap::new(), &ctx)
-                .expect("search error");
-            println!("search OK: {} results", results.len());
-            for r in results.iter().take(3) {
-                println!("  {} | {} | s{} p{}", r.title, r.size, r.seeds, r.peers);
-            }
-        } else {
-            let ctx = runtime::SubtitleFetchContext {
-                tmdb_id: "1396".to_string(),
-                imdb_id: Some("tt0903747".to_string()),
-                media_type: "tv".to_string(),
-                season: Some(1),
-                episode: Some(2),
-            };
-            let results =
-                runtime::run_subtitle_fetch("test", &source, &manifest, &HashMap::new(), &ctx)
-                    .expect("fetch_subtitles error");
-            println!("fetch_subtitles OK: {} results", results.len());
-        }
-    }
-
+    // its domains change often, so only errors count here
     #[test]
     #[ignore]
     fn live_limetorrents_search() {
-        let results = run_search("limetorrents", "breaking bad", None);
-        // LimeTorrents domains rotate; don't hard-fail on emptiness, just on errors.
-        for r in &results {
-            assert!(r.magnet_link.starts_with("magnet:"));
+        search("limetorrents", "breaking bad", None);
+    }
+
+    // for extension authors: MAGNOLIA_EXT_SCRIPT=my.rhai cargo test validate_external_script -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn validate_external_script() {
+        let path = std::env::var("MAGNOLIA_EXT_SCRIPT").expect("MAGNOLIA_EXT_SCRIPT has to be the path of a script");
+        let extension = extension(&std::fs::read_to_string(path).unwrap());
+        println!("{:?} extension {}", extension.manifest.ext_type, extension.manifest.name);
+        match extension.manifest.ext_type {
+            ExtensionType::Tracker => {
+                for result in tracker::search(&extension, &show_search("breaking bad", Some("tt0903747"))).unwrap() {
+                    println!("{} | {} | {} seeds", result.title, result.size, result.seeds);
+                }
+            }
+            ExtensionType::Subtitles => {
+                let request = SubtitleRequest {
+                    tmdb_id: "1396".to_string(),
+                    imdb_id: Some("tt0903747".to_string()),
+                    media_type: "tv".to_string(),
+                    season: Some(1),
+                    episode: Some(2),
+                };
+                println!("{} subtitles", subtitles::fetch(&extension, &request).unwrap().len());
+            }
+            ExtensionType::Debrid => println!("only its manifest can be checked without an account"),
         }
     }
 }

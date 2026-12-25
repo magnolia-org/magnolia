@@ -1,0 +1,175 @@
+@property --play-progress {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+.play-button {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 26px 0 8px;
+  border-radius: 18px;
+  background: var(--surface-raised);
+  box-shadow: var(--surface-raised-shadow), 0 10px 24px -8px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+/* gradients can't transition, so a brighter layer fades in on hover */
+.play-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--surface-raised-hover);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.play-button:hover::before {
+  opacity: 1;
+}
+
+.play-button:active {
+  transform: translateY(1px);
+}
+
+.play-button:active::before {
+  opacity: 0.35;
+}
+
+/* the disc: watch progress around the edge, the icon in the middle */
+.play-button-disc {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #1a181c 0 16.5px, transparent 17px),
+    conic-gradient(var(--accent-color) var(--play-progress), rgba(20, 18, 21, 0.18) 0);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8), 0 -1px 1px rgba(20, 18, 21, 0.12);
+}
+
+.play-button-disc i {
+  position: relative;
+  z-index: 1;
+  font-size: 20px;
+  color: #fff;
+  transition: transform 0.45s var(--ease-out), opacity 0.3s ease;
+}
+
+/* a triangle only looks centered a little to the right */
+.play-button-disc .ri-play-fill {
+  margin-left: 2px;
+}
+
+.play-button-label {
+  display: flex;
+  flex-direction: column;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.play-button-label small {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: #4d4851;
+}
+
+/* loading: the icon grows out of the disc and a spinning arc takes its place */
+.play-button-spinner {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.play-button-spinner g {
+  transform-origin: 21px 21px;
+}
+
+.play-button-arc {
+  stroke-dasharray: var(--arc, 18) 101;
+  transition: stroke-dasharray 0.6s ease;
+}
+
+.play-button-stop {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.play-button .key-hint {
+  margin-left: 6px;
+  background: rgba(20, 18, 21, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(20, 18, 21, 0.14), 0 2px 0 rgba(20, 18, 21, 0.16);
+  color: var(--ink);
+}
+
+.play-button.loading {
+  padding-right: 18px;
+}
+
+.play-button.loading .play-button-disc i {
+  transform: scale(2.4);
+  opacity: 0;
+}
+
+.play-button.loading .play-button-spinner {
+  opacity: 1;
+}
+
+.play-button.loading .play-button-spinner g {
+  animation: play-button-spin 1.2s linear infinite;
+}
+
+.play-button.loading:is(:hover, :focus-visible) .play-button-stop {
+  opacity: 1;
+  transition-delay: 0.1s;
+}
+
+/* wide enough that changing numbers don't move the button's edge */
+.play-button.loading .play-button-label {
+  min-width: 142px;
+}
+
+.play-button.loading .play-button-label,
+.play-button.loading .key-hint {
+  animation: play-button-appear 0.3s ease;
+}
+
+@keyframes play-button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes play-button-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-button *,
+  .play-button::before {
+    transition: none !important;
+  }
+
+  .play-button.loading .play-button-spinner g {
+    animation-duration: 6s;
+  }
+}

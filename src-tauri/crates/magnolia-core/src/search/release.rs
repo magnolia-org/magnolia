@@ -53,6 +53,8 @@ pub struct ReleaseInfo {
     pub season_end: Option<u32>,
     pub episode: Option<u32>,
     pub episode_end: Option<u32>,
+    /// "part 2" or "cour 2", which anime names its later entries by
+    pub part: Option<u32>,
     pub scope: Scope,
     pub is_batch: bool,
     /// "8K", "4K", "1440p", "1080p", "720p" or "SD"; 2160p, uhd and 4k all land on "4K"
@@ -90,6 +92,8 @@ struct Patterns {
     episode_x: Regex,
     season: [Regex; 3],
     season_word: Regex,
+    part: Regex,
+    numbered_name: Regex,
     episode_range: Regex,
     episode_word: Regex,
     episode_dash: Regex,
@@ -148,6 +152,8 @@ fn patterns() -> &'static Patterns {
             re(r"(?i)\b(\d{1,2})(?:st|nd|rd|th)[\s.]+Season\b"),
         ],
         season_word: re(r"(?i)\bSeason[\s.]+(one|two|three|four|five|six|seven|eight|nine|ten)\b"),
+        part: re(r"(?i)\b(?:Part|Cour)[\s.]*(\d{1,2})\b"),
+        numbered_name: re(r"(?i)\b(?:Part|Cour|Season)[\s.]*\d{1,2}(\s-\s\d)"),
         episode_range: re(r"(?:^|[\s\[(])(\d{1,4})\s?(?:-|~)\s?(\d{1,4})(?:$|[\s\])])"),
         episode_word: re(r"(?i)\bEp(?:isode)?[\s.]*(\d{1,4})(?:v\d)?\b"),
         episode_dash: re(r"\s-\s(\d{1,4})(?:v\d+)?(?:$|[\s\[(.])"),
@@ -491,6 +497,11 @@ fn parse_episodes(title: &str, info: &mut ReleaseInfo) {
         .find_map(|re| first_u32(re, title))
         .or_else(|| word_number(p.season_word.captures(title)?.get(1)?.as_str()));
 
+    info.part = first_u32(&p.part, title);
+
+    // "part 2 - 05" is one episode, not a run from 2 to 5
+    let title = &*p.numbered_name.replace_all(title, "$1");
+
     // anime style numbering: "[29-38]", "- 05", "Episode 5"
     let range = p.episode_range.captures_iter(title).find_map(|c| {
         let a: u32 = c[1].parse().ok()?;
@@ -678,7 +689,7 @@ pub fn parse_release(title: &str) -> ReleaseInfo {
     info.year = p
         .year
         .captures_iter(title)
-        .filter(|c| c.get(0).map_or(false, |m| m.start() > 0))
+        .filter(|c| c.get(0).is_some_and(|m| m.start() > 0))
         .filter_map(|c| c[1].parse().ok())
         .last();
     info.editions = p

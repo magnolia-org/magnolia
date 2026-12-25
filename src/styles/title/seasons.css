@@ -1,0 +1,227 @@
+/* the arrow keeps its place at the end of the header */
+.season-download {
+  position: absolute;
+  top: 18px;
+  right: 34px;
+}
+
+.season {
+  position: relative;
+}
+
+.season + .season {
+  margin-top: 16px;
+}
+
+.season-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 68px;
+}
+
+.season:not(.open) .season-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.season + .season .season-header {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.season:not(.open) + .season {
+  margin-top: -1px;
+}
+
+.season-header strong {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* the ring says enough at a glance, the exact count waits for the pointer */
+.season-count {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.86);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.season-header:is(:hover, :focus-visible) .season-count {
+  opacity: 1;
+  transform: none;
+}
+
+.season-header > i {
+  margin-left: auto;
+  font-size: 22px;
+  color: var(--text-dim);
+}
+
+.season.open .season-header > i {
+  transform: rotate(180deg);
+}
+
+.season-episodes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 -14px;
+}
+
+/* a button can't hold another one, so the download button lies over the row's end */
+.episode-item {
+  position: relative;
+}
+
+.episode-download {
+  position: absolute;
+  top: calc(50% - 16px);
+  right: 9px;
+}
+
+.season :is(.season-download, .episode-download) .ui-button:has(.ri-download-2-line):not(:hover, :focus-visible) {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.episode-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 200px minmax(0, 1fr) 128px 48px 56px;
+  align-items: center;
+  column-gap: 24px;
+  padding: 10px 58px 10px 14px;
+  border-radius: 18px;
+  /* long shows have over a thousand of these */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 132px;
+  transition: background-color 0.15s ease;
+}
+
+.episode-row:not(.skeleton-row):hover {
+  background: var(--fill-soft);
+}
+
+.episode-row.current {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.episode-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.episode-still {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 112px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #161616;
+  font-size: 28px;
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.episode-still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.episode-watched {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  font-size: 20px;
+  line-height: 1;
+  color: #fff;
+}
+
+.episode-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.episode-progress b {
+  display: block;
+  height: 100%;
+  background: var(--accent-color);
+}
+
+.episode-name {
+  display: flex;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: #fff;
+}
+
+.episode-number {
+  flex: none;
+  min-width: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.episode-overview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: 5px;
+  padding-left: 26px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.episode-date {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.episode-row .ui-score {
+  justify-self: end;
+}
+
+.episode-row.watched .episode-still img {
+  opacity: 0.5;
+}
+
+.episode-row.watched .episode-name {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.episode-row.watched .episode-overview {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.episode-text-skeleton {
+  display: grid;
+  gap: 10px;
+  padding-left: 26px;
+}
+
+.skeleton-row > :last-child {
+  justify-self: end;
+}
+
+/* narrow windows keep the text readable by dropping the date */
+@media (max-width: 1140px) {
+  .episode-row {
+    grid-template-columns: 200px minmax(0, 1fr) 48px 56px;
+  }
+
+  .episode-date.aired {
+    display: none;
+  }
+}

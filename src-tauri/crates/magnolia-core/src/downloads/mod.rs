@@ -1,0 +1,450 @@
+//! movies and episodes downloaded to watch offline.
+//!
+//! `queue.rs` remembers what is downloaded, `runner.rs` does it once a second, and a finished file
+//! ends up in the folder of its title, next to what `offline.rs` keeps to show the title with.
+
+mod offline;
+mod queue;
+mod remote;
+mod runner;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{watch, Notify};
+
+use crate::torrent::TorrentFile;
+use crate::watch_state::{episode_key, progress_key};
+use crate::Core;
+pub use offline::Artwork;
+use offline::OfflineTitles;
+use queue::DownloadQueue;
+use remote::RemoteDownload;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadState {
+    /// downloading, or waiting for its turn
+    Queued,
+    Paused,
+    Failed,
+    Done,
+}
+
+/// a movie or an episode. movies are season 0, episode 0.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Download {
+    /// its key in the watch progress, such as "95-tv-S1-E2"
+    pub id: String,
+    pub media_id: u32,
+    pub media_type: String,
+    pub season: u32,
+    pub episode: u32,
+    /// the tmdb title as the page stores it
+    pub media: Value,
+    pub episode_name: Option<String>,
+    pub magnet_link: String,
+    pub file_index: usize,
+    /// the debrid extension it comes from, none for the built-in client
+    pub client: Option<String>,
+    pub state: DownloadState,
+    /// why it failed
+    pub error: Option<String>,
+    /// 0 until it is known
+    pub size: u64,
+    pub downloaded: u64,
+    /// the finished file, inside the downloads folder
+    pub file: Option<PathBuf>,
+}
+
+impl Download {
+    /// none when a debrid service has it.
+    pub(crate) fn torrent_file(&self) -> Option<TorrentFile> {
+        let file = TorrentFile { magnet_link: self.magnet_link.clone(), file_index: self.file_index };
+        self.client.is_none().then_some(file)
+    }
+
+    pub(crate) fn is_done(&self) -> bool {
+        self.state == DownloadState::Done
+    }
+
+    fn folder(&self) -> String {
+        progress_key(self.media_id, &self.media_type)
+    }
+}
+
+pub(crate) fn download_id(media_id: u32, media_type: &str, season: u32, episode: u32) -> String {
+    match media_type {
+        "movie" => progress_key(media_id, media_type),
+        _ => episode_key(media_id, media_type, season, episode),
+    }
+}
+
+/// a download and how it is doing right now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DownloadStatus {
+    pub id: String,
+    pub media_id: u32,
+    pub media_type: String,
+    pub season: u32,
+    pub episode: u32,
+    pub media: Value,
+    pub episode_name: Option<String>,
+    pub state: DownloadState,
+    pub error: Option<String>,
+    pub size: u64,
+    pub downloaded: u64,
+    /// whether it is its turn
+    pub active: bool,
+    /// bytes per second
+    pub speed: u64,
+    /// none when it doesn't come from a torrent
+    pub peers: Option<usize>,
+}
+
+/// what the user wants to have offline.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadRequest {
+    pub media: Value,
+    pub media_id: u32,
+    pub media_type: String,
+    pub episodes: Vec<RequestedEpisode>,
+    /// the tmdb details and seasons, to open the title's page with
+    pub details: Value,
+    pub seasons: HashMap<u32, Value>,
+    pub artwork: Vec<Artwork>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+pub struct RequestedEpisode {
+    pub season: u32,
+    pub episode: u32,
+    pub name: Option<String>,
+}
+
+pub struct Downloads {
+    dir: PathBuf,
+    queue: DownloadQueue,
+    titles: OfflineTitles,
+    live: Mutex<HashMap<String, LiveDownload>>,
+    /// ends the pause between two rounds, or the wait for something to do
+    changed: Notify,
+    status: watch::Sender<Vec<DownloadStatus>>,
+    /// a video that isn't a torrent plays
+    streams_elsewhere: AtomicBool,
+}
+
+/// what is only known while a download runs.
+#[derive(Default)]
+struct LiveDownload {
+    active: bool,
+    speed: runner::Speed,
+    peers: Option<usize>,
+    remote: Option<Arc<RemoteDownload>>,
+}
+
+impl Downloads {
+    pub fn new(data_dir: &Path) -> Self {
+        let dir = data_dir.join("downloads");
+        let queue = DownloadQueue::open(data_dir.join("downloads.json"));
+        queue.forget_missing_files(&dir);
+        let downloads = Self {
+            titles: OfflineTitles::new(dir.clone()),
+            dir,
+            queue,
+            live: Mutex::default(),
+            changed: Notify::new(),
+            status: watch::Sender::default(),
+            streams_elsewhere: AtomicBool::new(false),
+        };
+        downloads.publish();
+        downloads
+    }
+
+    /// the newest state of every download, in the order they were added.
+    pub fn watch(&self) -> watch::Receiver<Vec<DownloadStatus>> {
+        self.status.subscribe()
+    }
+
+    pub fn list(&self) -> Vec<DownloadStatus> {
+        self.status.borrow().clone()
+    }
+
+    pub fn pause(&self, ids: &[String]) {
+        self.queue.pause(ids);
+        self.wake();
+    }
+
+    /// also tries failed ones again.
+    pub fn resume(&self, ids: &[String]) {
+        self.queue.resume(ids);
+        self.wake();
+    }
+
+    /// cancels downloads and deletes finished ones.
+    pub async fn remove(&self, ids: &[String]) {
+        let removed = self.queue.remove(ids);
+        for download in &removed {
+            let live = self.live.lock().unwrap().remove(&download.id);
+            if let Some(remote) = live.and_then(|live| live.remote) {
+                remote.stop().await;
+            }
+            for file in [download.file.as_ref().map(|file| self.dir.join(file)), Some(self.partial_file(download))] {
+                delete_file(file.as_deref()).await;
+            }
+        }
+        for folder in removed.iter().map(Download::folder) {
+            if self.queue.read(|all| all.iter().all(|download| download.folder() != folder)) {
+                self.titles.remove(&folder).await;
+            }
+        }
+        self.wake();
+    }
+
+    pub fn saved_title(&self, media_id: u32, media_type: &str) -> Option<Value> {
+        self.titles.title(&progress_key(media_id, media_type))
+    }
+
+    /// an image of a downloaded title as a data url.
+    pub fn saved_artwork(&self, file: &str) -> Option<String> {
+        self.titles.artwork(file)
+    }
+
+    /// has downloads slow down while a video streams that isn't a torrent.
+    pub fn yield_to_stream(&self, streaming: bool) {
+        self.streams_elsewhere.store(streaming, Ordering::Relaxed);
+    }
+
+    pub(crate) fn find(&self, id: &str) -> Option<Download> {
+        self.queue.read(|all| all.iter().find(|download| download.id == id).cloned())
+    }
+
+    /// where a finished download is, none once the user deleted it by hand.
+    pub(crate) fn finished_file(&self, download: &Download) -> Option<PathBuf> {
+        let path = self.dir.join(download.file.as_ref()?);
+        path.is_file().then_some(path)
+    }
+
+    pub(crate) fn unfinished_torrents(&self) -> Vec<TorrentFile> {
+        self.queue.read(|all| {
+            all.iter().filter(|download| !download.is_done()).filter_map(Download::torrent_file).collect()
+        })
+    }
+
+    /// keeps how far everything got for the next start.
+    pub fn save_progress(&self) {
+        self.queue.save();
+    }
+
+    fn partial_file(&self, download: &Download) -> PathBuf {
+        self.dir.join(download.folder()).join(format!("{}.part", download.id))
+    }
+
+    fn wake(&self) {
+        self.publish();
+        self.changed.notify_one();
+    }
+
+    fn publish(&self) {
+        let live = self.live.lock().unwrap();
+        let status = self.queue.read(|all| all.iter().map(|download| describe(download, live.get(&download.id))).collect());
+        self.status.send_if_modified(|current| {
+            let is_new = *current != status;
+            *current = status;
+            is_new
+        });
+    }
+}
+
+fn describe(download: &Download, live: Option<&LiveDownload>) -> DownloadStatus {
+    let Download { id, media_id, media_type, season, episode, media, episode_name, state, error, size, downloaded, .. } =
+        download.clone();
+    let live = live.filter(|_| state == DownloadState::Queued);
+    DownloadStatus {
+        id,
+        media_id,
+        media_type,
+        season,
+        episode,
+        media,
+        episode_name,
+        state,
+        error,
+        size,
+        downloaded,
+        active: live.is_some_and(|live| live.active),
+        speed: live.map_or(0, |live| live.speed.bytes_per_second()),
+        peers: live.and_then(|live| live.peers),
+    }
+}
+
+async fn delete_file(path: Option<&Path>) {
+    let Some(path) = path else { return };
+    if let Err(e) = tokio::fs::remove_file(path).await {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("failed to delete {}: {e}", path.display());
+        }
+    }
+}
+
+impl Core {
+    /// downloads the episodes that have a torrent picked, and returns those that need one first.
+    pub fn download(&self, request: DownloadRequest) -> Vec<RequestedEpisode> {
+        let DownloadRequest { media, media_id, media_type, episodes, details, seasons, artwork } = request;
+        let client = self.streaming_client().map(|client| client.id);
+        let mut missing = Vec::new();
+        let mut added = Vec::new();
+        for requested in episodes {
+            // split anime episodes share a file, which is downloaded as the first of them
+            let (season, episode) = match media_type.as_str() {
+                "movie" => (0, 0),
+                _ => self.episode_group(media_id, &media_type, requested.season, requested.episode)[0],
+            };
+            let Some(picked) = self.selections.get(media_id, season, episode) else {
+                missing.push(requested);
+                continue;
+            };
+            added.push(Download {
+                id: download_id(media_id, &media_type, season, episode),
+                media_id,
+                media_type: media_type.clone(),
+                season,
+                episode,
+                media: media.clone(),
+                episode_name: requested.name,
+                magnet_link: picked.magnet_link,
+                file_index: picked.file_index,
+                client: client.clone(),
+                state: DownloadState::Queued,
+                error: None,
+                size: 0,
+                downloaded: 0,
+                file: None,
+            });
+        }
+        if !added.is_empty() {
+            self.downloads.titles.save(&progress_key(media_id, &media_type), details, seasons, artwork);
+            self.downloads.queue.add(added);
+            self.downloads.wake();
+        }
+        missing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracking::{EpisodeTorrent, Selection};
+    use serde_json::json;
+    use std::time::Duration;
+
+    const SINTEL: &str = "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel\
+        &tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337&tr=udp%3A%2F%2Fexplodie.org%3A6969";
+
+    async fn wait_until(what: &str, is_true: impl AsyncFn() -> bool) {
+        for _ in 0..240 {
+            if is_true().await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        panic!("timed out: {what}");
+    }
+
+    async fn first_bytes(url: &str) -> Vec<u8> {
+        let request = reqwest::Client::new().get(url).header("range", "bytes=0-999");
+        request.send().await.unwrap().bytes().await.unwrap().to_vec()
+    }
+
+    /// one file of a torrent is about to play when another one is downloaded.
+    async fn download_beside_a_stream(meddle: impl AsyncFn(&Core)) {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(dir.path().to_path_buf()).await.unwrap());
+        tokio::spawn(core.clone().run_downloads());
+
+        let handle_id = core.torrents.add(SINTEL).await.unwrap();
+        let video = core.torrents.video_files(handle_id).unwrap()[0].index;
+        core.torrents.warm(SINTEL, video).await.unwrap();
+        meddle(&core).await;
+
+        let subtitles = if video == 0 { 1 } else { 0 };
+        let mut download = queue::tests::episode(1);
+        download.magnet_link = SINTEL.to_string();
+        download.file_index = subtitles;
+        core.downloads.titles.save(&download.folder(), json!({}), HashMap::new(), vec![]);
+        core.downloads.queue.add(vec![download]);
+        core.downloads.wake();
+        wait_until("the download", async || core.downloads.list()[0].state != DownloadState::Queued).await;
+        let status = core.downloads.list().remove(0);
+        assert_eq!((status.state, status.error), (DownloadState::Done, None));
+        core.shut_down().await;
+    }
+
+    #[ignore = "uses the network"]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_download_outlives_the_cleanup_before_a_stream() {
+        download_beside_a_stream(async |core| core.torrents.wipe_downloads().await.unwrap()).await;
+    }
+
+    #[ignore = "uses the network"]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_download_starts_over_when_its_file_was_deleted() {
+        download_beside_a_stream(async |core| {
+            std::fs::remove_dir_all(core.downloads.dir.with_file_name("torrents")).unwrap();
+        })
+        .await;
+    }
+
+    /// a freely licensed film is watched while it downloads, and again once it has.
+    #[ignore = "downloads 130 MB from the internet"]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_film_plays_during_and_after_its_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(dir.path().to_path_buf()).await.unwrap());
+        tokio::spawn(core.clone().run_downloads());
+
+        let files = core.torrent_files(SINTEL, None, None, None).await.unwrap().files;
+        let file_index = files.iter().find(|file| file.name.ends_with(".mp4")).unwrap().index;
+        let request = || DownloadRequest {
+            media: json!({ "id": 45745, "title": "Sintel" }),
+            media_id: 45745,
+            media_type: "movie".to_string(),
+            episodes: vec![RequestedEpisode { season: 0, episode: 0, name: None }],
+            details: json!({ "id": 45745 }),
+            seasons: HashMap::new(),
+            artwork: vec![],
+        };
+        assert_eq!(core.download(request()).len(), 1, "nothing is picked yet");
+        let torrent = EpisodeTorrent { magnet_link: SINTEL.to_string(), file_index };
+        core.selections.save(45745, [Selection { season: 0, episode: 0, torrent }]);
+        assert!(core.download(request()).is_empty());
+
+        let status = || core.downloads.list().remove(0);
+        wait_until("the first bytes", async || status().downloaded > 0).await;
+        core.torrents.wipe_downloads().await.unwrap();
+        assert!(status().downloaded > 0);
+
+        let plan = core.prepare_saved_playback(45745, "movie", None, None).await.unwrap().unwrap();
+        assert_eq!(plan.saved_file_url, None);
+        let handle_id = plan.handle_id.unwrap();
+        core.torrents.prepare_stream(handle_id, file_index, None).await.unwrap();
+        let stream_url = async || core.torrents.stream_status(handle_id, file_index).await.unwrap().url;
+        wait_until("the stream", async || stream_url().await.is_some()).await;
+        let streamed = first_bytes(&stream_url().await.unwrap()).await;
+        core.torrents.stop_playing().await;
+
+        wait_until("the download", async || status().state == DownloadState::Done).await;
+        let plan = core.prepare_saved_playback(45745, "movie", None, None).await.unwrap().unwrap();
+        assert_eq!((plan.handle_id, first_bytes(&plan.saved_file_url.unwrap()).await), (None, streamed));
+        let torrents = dir.path().join("torrents");
+        wait_until("the cleanup", async || std::fs::read_dir(&torrents).unwrap().count() == 0).await;
+
+        core.downloads.remove(&["45745-movie".to_string()]).await;
+        assert_eq!(std::fs::read_dir(dir.path().join("downloads")).unwrap().count(), 0);
+        core.shut_down().await;
+    }
+}

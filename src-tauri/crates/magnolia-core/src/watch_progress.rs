@@ -1,11 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::path::Path;
 
+use crate::storage::JsonFile;
 use crate::watch_state::{episode_key, progress_key, with_watched_flag, ProgressEntry};
 
 /// a position reported by the player.
@@ -35,143 +33,96 @@ fn now_millis() -> i64 {
         .as_millis() as i64
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct WatchProgressData {
-    pub progress: HashMap<String, Value>,
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SavedProgress {
+    /// by `progress_key` for titles and `episode_key` for episodes
+    progress: HashMap<String, Value>,
 }
 
 pub struct WatchProgressManager {
-    file_path: PathBuf,
-    data: Arc<RwLock<WatchProgressData>>,
+    file: JsonFile<SavedProgress>,
 }
 
 impl WatchProgressManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
-        let file_path = app_data_dir.join("watch_progress.json");
-        let data = if file_path.exists() {
-            let content = fs::read_to_string(&file_path).unwrap_or_default();
-            serde_json::from_str(&content).unwrap_or_default()
-        } else {
-            WatchProgressData::default()
-        };
-        Self {
-            file_path,
-            data: Arc::new(RwLock::new(data)),
-        }
+    pub fn new(data_dir: &Path) -> Self {
+        Self { file: JsonFile::open(data_dir.join("watch_progress.json")) }
     }
 
-    fn persist(file_path: &PathBuf, data: &WatchProgressData) {
-        if let Ok(content) = serde_json::to_string_pretty(data) {
-            let _ = fs::write(file_path, content);
-        }
-    }
-
-    pub async fn get_all(&self) -> HashMap<String, Value> {
-        self.data.read().await.progress.clone()
+    pub fn get_all(&self) -> HashMap<String, Value> {
+        self.file.read(|saved| saved.progress.clone())
     }
 
     /// every entry with its `watched` flag filled in.
-    pub async fn get_all_with_watched(&self) -> HashMap<String, Value> {
-        self.data
-            .read()
-            .await
-            .progress
-            .iter()
-            .map(|(k, v)| (k.clone(), with_watched_flag(v)))
-            .collect()
+    pub fn get_all_with_watched(&self) -> HashMap<String, Value> {
+        self.file.read(|saved| {
+            saved.progress.iter().map(|(key, entry)| (key.clone(), with_watched_flag(entry))).collect()
+        })
     }
 
-    pub async fn get_entry(&self, media_id: u32, media_type: &str) -> Option<ProgressEntry> {
-        let data = self.data.read().await;
-        data.progress
-            .get(&progress_key(media_id, media_type))
-            .and_then(ProgressEntry::from_value)
+    pub fn get_entry(&self, media_id: u32, media_type: &str) -> Option<ProgressEntry> {
+        self.file.read(|saved| ProgressEntry::from_value(saved.progress.get(&progress_key(media_id, media_type))?))
     }
 
     /// saves a player position under the title key and, for episodes, the episode
     /// key too. returns none when the player has no usable position yet.
-    pub async fn record(&self, update: &ProgressUpdate) -> Option<ProgressEntry> {
-        if update.media_id == 0 || !(update.position > 0.0) || !(update.duration > 0.0) {
+    pub fn record(&self, update: &ProgressUpdate) -> Option<ProgressEntry> {
+        let has_position = update.position > 0.0 && update.duration > 0.0;
+        if update.media_id == 0 || !has_position {
             return None;
         }
 
-        let episode = match (update.season, update.episode) {
-            (Some(s), Some(e)) => Some((s, e)),
-            _ => None,
-        };
+        let episode = update.season.zip(update.episode);
         let now = now_millis();
         let mut entry = ProgressEntry {
             current_timestamp: Some(update.position.floor()),
             duration: Some(update.duration.floor()),
-            current_season: episode.map(|(s, _)| s),
-            current_episode: episode.map(|(_, e)| e),
+            current_season: episode.map(|(season, _)| season),
+            current_episode: episode.map(|(_, episode)| episode),
             completed: update.completed.then_some(true),
             updated_at: Some(now),
             completed_at: None,
         };
 
-        let key = progress_key(update.media_id, &update.media_type);
-        let ep_key = episode
-            .filter(|(s, e)| *s > 0 && *e > 0)
-            .map(|(s, e)| episode_key(update.media_id, &update.media_type, s, e));
+        let title_key = progress_key(update.media_id, &update.media_type);
+        let episode_key = episode
+            .filter(|(season, episode)| *season > 0 && *episode > 0)
+            .map(|(season, episode)| episode_key(update.media_id, &update.media_type, season, episode));
 
-        let mut data = self.data.write().await;
+        self.file.update(|saved| {
+            // keep the first finish time so saves during the credits don't reorder history
+            if entry.is_watched() {
+                let first_finish = saved
+                    .progress
+                    .get(episode_key.as_ref().unwrap_or(&title_key))
+                    .and_then(ProgressEntry::from_value)
+                    .filter(ProgressEntry::is_watched)
+                    .and_then(|previous| previous.completed_at)
+                    .filter(|time| *time > 0);
+                entry.completed_at = Some(first_finish.unwrap_or(now));
+            }
 
-        // keep the first finish time so saves during the credits don't reorder history
-        if entry.is_watched() {
-            let previous = data
-                .progress
-                .get(ep_key.as_ref().unwrap_or(&key))
-                .and_then(ProgressEntry::from_value)
-                .filter(|p| p.is_watched())
-                .and_then(|p| p.completed_at)
-                .filter(|t| *t > 0);
-            entry.completed_at = Some(previous.unwrap_or(now));
-        }
-
-        let value = serde_json::to_value(&entry).ok()?;
-        data.progress.insert(key, value.clone());
-        if let Some(ep_key) = ep_key {
-            data.progress.insert(ep_key, value);
-        }
-        Self::persist(&self.file_path, &data);
-        Some(entry)
+            let value = serde_json::to_value(&entry).ok()?;
+            if let Some(key) = episode_key {
+                saved.progress.insert(key, value.clone());
+            }
+            saved.progress.insert(title_key, value);
+            Some(entry)
+        })
     }
 
     /// copies an episode's saved state to other episodes, for tmdb episodes that share a file.
-    pub async fn mirror_episode(&self, media_id: u32, media_type: &str, from: (u32, u32), to: &[(u32, u32)]) {
-        let mut data = self.data.write().await;
-        let Some(value) = data.progress.get(&episode_key(media_id, media_type, from.0, from.1)).cloned() else {
-            return;
-        };
-        for (s, e) in to.iter().filter(|ep| **ep != from) {
-            data.progress.insert(episode_key(media_id, media_type, *s, *e), value.clone());
-        }
-        Self::persist(&self.file_path, &data);
+    pub fn mirror_episode(&self, media_id: u32, media_type: &str, from: (u32, u32), to: &[(u32, u32)]) {
+        self.file.update(|saved| {
+            let source = episode_key(media_id, media_type, from.0, from.1);
+            let Some(value) = saved.progress.get(&source).cloned() else { return };
+            for (season, episode) in to.iter().filter(|slot| **slot != from) {
+                saved.progress.insert(episode_key(media_id, media_type, *season, *episode), value.clone());
+            }
+        });
     }
 
-    pub async fn set_all(&self, progress: HashMap<String, Value>) {
-        let mut data = self.data.write().await;
-        data.progress = progress;
-        Self::persist(&self.file_path, &data);
-    }
-
-    pub async fn update_entry(&self, key: String, value: Value) {
-        let mut data = self.data.write().await;
-        data.progress.insert(key, value);
-        Self::persist(&self.file_path, &data);
-    }
-
-    pub async fn remove_entry(&self, key: String) {
-        let mut data = self.data.write().await;
-        data.progress.remove(&key);
-        Self::persist(&self.file_path, &data);
-    }
-
-    pub async fn clear(&self) {
-        let mut data = self.data.write().await;
-        data.progress.clear();
-        Self::persist(&self.file_path, &data);
+    pub fn set_all(&self, progress: HashMap<String, Value>) {
+        self.file.update(|saved| saved.progress = progress);
     }
 }
 
@@ -192,30 +143,30 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn records_title_and_episode_keys() {
+    #[test]
+    fn records_title_and_episode_keys() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = WatchProgressManager::new(tmp.path().to_path_buf());
+        let manager = WatchProgressManager::new(tmp.path());
 
-        assert!(manager.record(&update(0.0, false)).await.is_none());
+        assert!(manager.record(&update(0.0, false)).is_none());
 
-        let entry = manager.record(&update(300.4, false)).await.unwrap();
+        let entry = manager.record(&update(300.4, false)).unwrap();
         assert_eq!(entry.current_timestamp, Some(300.0));
         assert!(entry.completed_at.is_none());
 
-        let all = manager.get_all_with_watched().await;
+        let all = manager.get_all_with_watched();
         assert_eq!(all["42-tv"]["currentEpisode"], 3);
         assert_eq!(all["42-tv-S1-E3"]["watched"], false);
 
         // the first finish time sticks while the credits keep saving
-        let first = manager.record(&update(1300.0, true)).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        let later = manager.record(&update(1350.0, true)).await.unwrap();
+        let first = manager.record(&update(1300.0, true)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let later = manager.record(&update(1350.0, true)).unwrap();
         assert_eq!(first.completed_at, later.completed_at);
-        assert_eq!(manager.get_all_with_watched().await["42-tv"]["watched"], true);
+        assert_eq!(manager.get_all_with_watched()["42-tv"]["watched"], true);
 
         // persisted to disk
-        let reloaded = WatchProgressManager::new(tmp.path().to_path_buf());
-        assert_eq!(reloaded.get_entry(42, "tv").await.unwrap().current_timestamp, Some(1350.0));
+        let reloaded = WatchProgressManager::new(tmp.path());
+        assert_eq!(reloaded.get_entry(42, "tv").unwrap().current_timestamp, Some(1350.0));
     }
 }

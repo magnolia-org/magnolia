@@ -1,0 +1,250 @@
+.source-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 84px 92px;
+  align-items: center;
+  column-gap: 20px;
+  width: 100%;
+  padding: 12px 24px 12px 12px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--surface-menu);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px var(--line);
+  transition: background-color 0.15s ease;
+}
+
+.source-row:hover {
+  background: #222;
+}
+
+.source-row.with-pictures {
+  grid-template-columns: 92px 136px minmax(0, 1fr) 84px 92px;
+}
+
+.source-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.source-row span {
+  min-width: 0;
+}
+
+/* three episodes stacked behind each other */
+.source-pictures {
+  position: relative;
+  width: 136px;
+  height: 76px;
+}
+
+.source-pictures img {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 124px;
+  height: 68px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--surface-menu);
+  object-fit: cover;
+}
+
+.source-pictures img:nth-last-child(2) {
+  translate: 6px -4px;
+  filter: brightness(0.9);
+}
+
+.source-pictures img:nth-last-child(3) {
+  translate: 12px -8px;
+  filter: brightness(0.75);
+}
+
+.source-info {
+  display: block;
+}
+
+.source-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.source-heading strong {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #fff;
+}
+
+.source-heading > span {
+  flex: none;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.source-row .source-mark {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--fill);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.source-row .source-mark.main {
+  margin-bottom: 10px;
+  background: #ebe8ec;
+  color: var(--ink);
+}
+
+.source-specs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.source-specs span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.source-specs i {
+  font-size: 16px;
+  color: var(--text-dim);
+}
+
+.source-name {
+  display: block;
+  overflow: hidden;
+  margin-top: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.source-size {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.source-size strong {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+/* single episodes only need one line */
+.source-row.compact {
+  grid-template-columns: 64px minmax(0, 1fr) 84px 92px;
+  padding: 8px 24px 8px 8px;
+  border-radius: 14px;
+}
+
+.source-row.compact .source-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 20px;
+}
+
+.source-row.compact .source-specs {
+  margin: 0;
+  font-size: 13px;
+}
+
+.source-row.compact :is(.source-heading, .source-size strong, .seeders strong) {
+  font-size: 14px;
+}
+
+.source-row.best {
+  grid-template-columns: 124px minmax(0, 1fr) auto auto auto;
+  column-gap: 24px;
+  min-height: 176px;
+  padding: 24px;
+}
+
+.source-row.best > :not(.source-backdrop) {
+  position: relative;
+}
+
+.source-backdrop {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 62%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 28%;
+}
+
+/* keeps the text readable on top of the artwork */
+.source-row.best::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(0deg, rgba(24, 24, 24, 0.88) 12%, transparent 62%),
+    linear-gradient(90deg, var(--surface-menu) 38%, rgba(24, 24, 24, 0.2) 70%);
+}
+
+.source-row.best > :not(.source-backdrop) {
+  z-index: 2;
+}
+
+.source-row.best .source-heading {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.source-row.best .source-specs {
+  margin-top: 8px;
+}
+
+.source-row.best .source-name {
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.source-row.best > :is(.source-size, .seeders, .ui-button) {
+  align-self: end;
+}
+
+.source-row.best > :is(.source-size, .seeders) {
+  height: 46px;
+  line-height: 46px;
+}
+
+.source-row.best > .source-size {
+  font-size: 15px;
+}
+
+.source-row.best > :is(.source-size, .seeders) strong {
+  font-size: 18px;
+}
+
+.source-row.best .ui-button {
+  height: 46px;
+  padding: 0 20px 0 16px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.source-row.best:hover .ui-button {
+  background: var(--surface-raised-hover);
+}

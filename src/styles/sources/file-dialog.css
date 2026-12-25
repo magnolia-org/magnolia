@@ -1,0 +1,199 @@
+.file-dialog {
+  display: grid;
+  gap: 24px;
+}
+
+.file-dialog.picking {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.file-list {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 392px) 32px;
+  align-items: center;
+  gap: 14px;
+  height: 56px;
+  padding-right: 12px;
+  border-radius: 12px;
+  background: var(--fill-soft);
+}
+
+.file-dialog.picking .file-row {
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 300px) 32px;
+}
+
+.file-row.movie-file {
+  grid-template-columns: 1fr;
+}
+
+.file-row:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.file-row.selected {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.file-row > i {
+  font-size: 17px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.file-row-select {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  padding-left: 16px;
+}
+
+.file-row-select:focus-visible {
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
+.file-row-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.34);
+  font-size: 15px;
+  color: transparent;
+}
+
+.file-row.selected .file-row-check {
+  background: #ebe8ec;
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.file-row-name {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* the number that changes from file to file, which is usually the episode */
+.file-row-name mark {
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.18);
+  font-weight: 600;
+  color: #fff;
+}
+
+.file-row-name small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.file-row-episode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: #fff;
+}
+
+.file-row-episode img {
+  flex: none;
+  width: 71px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.file-row-episode em {
+  flex: none;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.file-row-episode span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-row-unused {
+  grid-column: 3 / -1;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+/* follows along while a long list of files scrolls */
+.episode-picker {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  padding: 20px;
+  border-radius: 18px;
+  background: var(--surface-menu);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.episode-picker h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.episode-picker p {
+  margin: 4px 0 16px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.episode-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  max-height: 344px;
+  margin: 12px 0 16px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.episode-picker-grid button {
+  height: 44px;
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: #fff;
+}
+
+.episode-picker-grid button:hover {
+  background: var(--fill-hover);
+}
+
+.episode-picker-grid button.used {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.episode-picker-grid button.chosen {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+.episode-picker > .ui-button {
+  width: 100%;
+}

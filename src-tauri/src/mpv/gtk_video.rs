@@ -1,16 +1,16 @@
-//! X11 video embedding: mpv renders into a GTK widget placed under the
+//! x11 video embedding: mpv renders into a GTK widget placed under the
 //! (transparent) webview inside a `GtkOverlay`, so the window itself never
 //! needs a foreign child X window.
 //!
-//! Two backends:
-//! - **OpenGL** (default): a `GtkGLArea` driven by mpv's OpenGL render API.
+//! two backends:
+//! - **opengl** (default): a `GtkGLArea` driven by mpv's OpenGL render API.
 //!   Scaling, colour conversion and (when enabled) hwdec interop all run on
 //!   the GPU, and GTK composites the area's texture without a CPU readback.
-//! - **Software**: a `GtkDrawingArea` fed by mpv's software render API and
+//! - **software**: a `GtkDrawingArea` fed by mpv's software render API and
 //!   blitted with cairo. Used when GL is unavailable or when forced with
 //!   `MAGNOLIA_VIDEO_RENDER=sw`.
 
-use super::ffi::{
+use super::ffi::render::{
     mpv_render_context_create, mpv_render_context_free, mpv_render_context_render,
     mpv_render_context_report_swap, mpv_render_context_set_update_callback,
     mpv_render_context_update, MpvOpenGlFbo, MpvOpenGlInitParams, MpvRenderParam,
@@ -29,19 +29,17 @@ use std::os::raw::c_int;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use webkit2gtk::WebViewExt;
 
-pub const EMBED_MODE_GTK: i32 = 3;
-
-/// True while the software backend is active (the UI then offers CPU
+/// true while the software backend is active (the UI then offers CPU
 /// scaler presets, which have no effect on the GL backend).
 static SOFTWARE_RENDERING: AtomicBool = AtomicBool::new(false);
 
-/// Set once mpv has been embedded through this module (X11 only).
+/// set once mpv has been embedded through this module (X11 only).
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// GL_RENDERER string of the context mpv renders with (shown in the stats).
 static GL_RENDERER_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-/// GL symbol loader chosen at realize time (GLX or EGL), as a fn pointer.
+/// gl symbol loader chosen at realize time (GLX or EGL), as a fn pointer.
 static GL_LOADER: AtomicUsize = AtomicUsize::new(0);
 
 type GlLoaderFn = unsafe extern "C" fn(name: *const c_char) -> *mut c_void;
@@ -51,9 +49,9 @@ type GlGetStringFn = unsafe extern "C" fn(name: u32) -> *const c_char;
 const GL_FRAMEBUFFER_BINDING: u32 = 0x8CA6;
 const GL_RENDERER: u32 = 0x1F01;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Backend {
-    Gl,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Backend {
+    OpenGl,
     Software,
 }
 
@@ -69,19 +67,19 @@ thread_local! {
     static NEEDS_RENDER: Cell<bool> = const { Cell::new(true) };
 }
 
-pub fn installed() -> bool {
-    INSTALLED.load(Ordering::Acquire)
-}
-
-pub fn software_rendering() -> bool {
-    SOFTWARE_RENDERING.load(Ordering::Acquire)
-}
-
-/// GPU name reported by the GL context, while the OpenGL backend is active.
-pub fn gl_renderer_name() -> Option<String> {
-    if software_rendering() {
-        return None;
+/// what draws the video, none when it isn't this module.
+pub fn backend() -> Option<Backend> {
+    if !INSTALLED.load(Ordering::Acquire) {
+        None
+    } else if SOFTWARE_RENDERING.load(Ordering::Acquire) {
+        Some(Backend::Software)
+    } else {
+        Some(Backend::OpenGl)
     }
+}
+
+/// gpu name reported by the GL context, while the OpenGL backend is active.
+pub fn gl_renderer_name() -> Option<String> {
     GL_RENDERER_NAME.lock().ok()?.clone()
 }
 
@@ -125,7 +123,7 @@ fn attach(vbox: &gtk::Box, webview: &webkit2gtk::WebView, mpv: *mut c_void) {
     overlay.show_all();
 }
 
-/// Places `widget` as the overlay's base child, replacing any previous one.
+/// places `widget` as the overlay's base child, replacing any previous one.
 fn set_video_widget(widget: gtk::Widget) {
     OVERLAY.with(|o| {
         let Some(overlay) = o.borrow().clone() else { return };
@@ -144,15 +142,13 @@ fn set_video_widget(widget: gtk::Widget) {
 
 fn fall_back_to_software(reason: &str) {
     log::warn!("[gtk-video] OpenGL video unavailable ({reason}); using software rendering");
-    // Swapping widgets from inside the GL area's own realize handler is not
+    // swapping widgets from inside the GL area's own realize handler is not
     // safe, so do it on the next main-loop iteration.
     glib::idle_add_local_once(|| set_video_widget(build_sw_area()));
 }
 
-// ── OpenGL backend ───────────────────────────────────────────────────────────
-
 fn build_gl_area() -> gtk::Widget {
-    BACKEND.set(Backend::Gl);
+    BACKEND.set(Backend::OpenGl);
     SOFTWARE_RENDERING.store(false, Ordering::Release);
 
     let area = gtk::GLArea::new();
@@ -176,8 +172,8 @@ fn build_gl_area() -> gtk::Widget {
         log::info!("[gtk-video] mpv video embedded under the webview (OpenGL render)");
     });
     area.connect_unrealize(|area| {
-        // After a fallback the software backend owns RENDER_CTX already.
-        if BACKEND.get() == Backend::Gl {
+        // after a fallback the software backend owns RENDER_CTX already.
+        if BACKEND.get() == Backend::OpenGl {
             area.make_current();
             free_render_context();
         }
@@ -193,7 +189,7 @@ unsafe fn dlsym_default(name: &CStr) -> *mut c_void {
     libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr())
 }
 
-/// Picks the symbol loader matching the GL context GTK made current.
+/// picks the symbol loader matching the GL context GTK made current.
 fn select_gl_loader() -> Result<(), String> {
     unsafe {
         type EglGetCurrentContext = unsafe extern "C" fn() -> *mut c_void;
@@ -228,7 +224,7 @@ unsafe extern "C" fn get_proc_address(_ctx: *mut c_void, name: *const c_char) ->
     libc::dlsym(libc::RTLD_DEFAULT, name)
 }
 
-/// The Xlib `Display*` behind GDK, so mpv can set up vaapi/vdpau interop.
+/// the Xlib `Display*` behind GDK, so mpv can set up vaapi/vdpau interop.
 fn x11_display() -> *mut c_void {
     let Some(display) = gtk::gdk::Display::default() else {
         return std::ptr::null_mut();
@@ -326,8 +322,6 @@ fn render_gl(area: &gtk::GLArea) {
     unsafe { mpv_render_context_report_swap(ctx) };
 }
 
-// ── shared ───────────────────────────────────────────────────────────────────
-
 fn free_render_context() {
     let ctx = RENDER_CTX.replace(std::ptr::null_mut());
     if !ctx.is_null() {
@@ -352,7 +346,7 @@ unsafe extern "C" fn on_mpv_update(_ctx: *mut c_void) {
         VIDEO.with(|v| {
             let Some(widget) = v.borrow().clone() else { return };
             match BACKEND.get() {
-                Backend::Gl => {
+                Backend::OpenGl => {
                     if let Some(area) = widget.downcast_ref::<gtk::GLArea>() {
                         area.queue_render();
                     }
@@ -366,10 +360,8 @@ unsafe extern "C" fn on_mpv_update(_ctx: *mut c_void) {
     });
 }
 
-// ── software backend ─────────────────────────────────────────────────────────
-
 fn build_sw_area() -> gtk::Widget {
-    // Any GL context left from a failed GL realize can't be freed safely
+    // any GL context left from a failed GL realize can't be freed safely
     // without its GL context current; realize failures leave it null anyway.
     BACKEND.set(Backend::Software);
     if !create_sw_render_context() {

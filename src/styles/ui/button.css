@@ -1,0 +1,127 @@
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #fff;
+  transition: background-color 0.15s ease;
+}
+
+.ui-button:hover {
+  background: var(--fill-hover);
+}
+
+.ui-button:active {
+  transform: translateY(1px);
+}
+
+.ui-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ui-button i {
+  font-size: 18px;
+  /* a taller line puts the icon half a pixel off the middle */
+  line-height: 1;
+}
+
+.ui-button.icon-only {
+  width: 40px;
+  padding: 0;
+}
+
+.ui-button.small {
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.ui-button.small i {
+  font-size: 16px;
+}
+
+.ui-button.small.icon-only {
+  width: 32px;
+  padding: 0;
+}
+
+.ui-button i:last-child:not(:first-child) {
+  margin-right: -4px;
+}
+
+.ui-button.large {
+  gap: 10px;
+  height: 58px;
+  padding: 0 20px 0 16px;
+  border-radius: 18px;
+  font-size: 16px;
+}
+
+.ui-button.large i {
+  font-size: 20px;
+}
+
+.ui-button.large.icon-only {
+  width: 58px;
+  padding: 0;
+}
+
+/* sits on top of artwork, where a see-through fill would get lost */
+.ui-button.solid {
+  background: rgba(14, 14, 14, 0.82);
+}
+
+.ui-button.solid:hover {
+  background: #333;
+}
+
+.ui-button.main {
+  background: var(--surface-raised);
+  box-shadow: var(--surface-raised-shadow), 0 6px 16px -6px rgba(0, 0, 0, 0.6);
+  color: var(--ink);
+}
+
+.ui-button.main:hover {
+  background: var(--surface-raised-hover);
+}
+
+.ui-button.danger {
+  background: linear-gradient(180deg, #d04a48 0%, #bd3d3c 52%, #a63231 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -2px 3px rgba(60, 0, 0, 0.3), 0 6px 16px -6px rgba(0, 0, 0, 0.6);
+}
+
+.ui-button.danger:hover {
+  background: var(--danger-raised-hover);
+}
+
+/* quiet enough to repeat in every row of a list */
+.ui-button.danger.small {
+  background: rgba(255, 92, 92, 0.15);
+  box-shadow: none;
+  color: var(--bad);
+}
+
+.ui-button.danger.small:hover {
+  background: rgba(255, 92, 92, 0.25);
+}
+
+.ui-button.bare {
+  background: none;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.ui-button.bare:hover {
+  background: var(--fill);
+  color: #fff;
+}

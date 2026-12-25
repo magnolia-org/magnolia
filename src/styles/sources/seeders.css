@@ -1,0 +1,46 @@
+.seeders {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.seeders strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.seeders-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+  color: var(--good);
+}
+
+.seeders.few .seeders-bars {
+  color: var(--warn);
+}
+
+.seeders-bars span {
+  width: 4px;
+  height: 16px;
+  border-radius: 1.5px;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.seeders-bars span:nth-child(1) {
+  height: 5px;
+}
+
+.seeders-bars span:nth-child(2) {
+  height: 9px;
+}
+
+.seeders-bars span:nth-child(3) {
+  height: 12px;
+}
+
+.seeders-bars span.lit {
+  background: currentColor;
+}

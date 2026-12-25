@@ -1,0 +1,50 @@
+.about-dialog {
+  position: relative;
+  padding: 28px;
+  overflow: hidden;
+}
+
+.about-dialog > :not(.cover-wall) {
+  position: relative;
+}
+
+.about-logo {
+  width: 56px;
+  height: 56px;
+  margin-left: -2px;
+  background: url("../../media/magnolia.png") center / contain no-repeat;
+}
+
+.about-dialog h2 {
+  margin-top: 18px;
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  color: #fff;
+}
+
+.about-dialog p {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.about-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 28px;
+}
+
+/* solid, so the covers don't show through */
+.about-actions .ui-button {
+  background: #2f2f2f;
+}
+
+.about-actions .ui-button:hover {
+  background: #3f3f3f;
+}
+
+.about-actions .ui-button:disabled {
+  opacity: 1;
+  color: var(--text-dim);
+}

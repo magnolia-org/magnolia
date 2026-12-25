@@ -1,0 +1,41 @@
+.segmented-control {
+  display: inline-flex;
+  gap: 2px;
+  height: 40px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.segmented-control button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.76);
+  transition: background-color 0.15s ease;
+}
+
+.segmented-control button.icon-only {
+  padding: 0;
+  font-size: 17px;
+}
+
+.segmented-control small {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.segmented-control button:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.segmented-control button.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}

@@ -1,0 +1,78 @@
+.home-hero {
+  --hero-height: max(604px, min(46.5vw, 67vh));
+
+  position: relative;
+  padding-bottom: 24px;
+}
+
+/* a layer of its own for each recommendation, so changing them only fades one over the other */
+.home-hero-ground {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--hero-height) + 436px);
+}
+
+/* the hero ends at the buttons, so they stay in place whatever the text above needs */
+.home-hero .title-hero {
+  height: var(--hero-height);
+}
+
+.home-hero .title-poster {
+  position: relative;
+}
+
+.home-hero .title-poster img {
+  position: absolute;
+  inset: 0;
+  background: #161616;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.home-hero-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-hero .title-overview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* both texts share a cell while one fades into the other */
+.home-hero-text {
+  display: grid;
+  align-items: end;
+}
+
+.home-hero-text > div {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+/* the depth that turnTransition.ts turns things in */
+.home-hero-ground {
+  overflow: hidden;
+}
+
+.home-hero .title-art {
+  overflow: hidden;
+  perspective: 1600px;
+}
+
+/* the frame belongs to the picture here, so it flips along */
+.home-hero .title-poster {
+  background: none;
+  box-shadow: none;
+  perspective: 1000px;
+}
+
+.home-hero-text > div {
+  perspective: 1000px;
+}
+
+.home-hero-text > div > * {
+  transform-origin: 0 50%;
+}

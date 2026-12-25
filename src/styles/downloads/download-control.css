@@ -1,0 +1,54 @@
+@property --downloaded {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+/* a disc like the one of the play button, with the progress around its edge */
+.download-control {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring, rgba(255, 255, 255, 0.5)) var(--downloaded), rgba(255, 255, 255, 0.16) 0);
+  font-size: 18px;
+  /* whole pixels on both sides of the icon, or it looks off center */
+  line-height: 1;
+  color: #fff;
+  transition: --downloaded 1s linear;
+}
+
+.download-control::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #343434, #262626);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.download-control:hover::before {
+  background: linear-gradient(180deg, #484848, #383838);
+}
+
+.download-control.running {
+  --ring: var(--accent-color);
+}
+
+.download-control i {
+  position: relative;
+}
+
+/* a triangle looks centered a little to the right of its middle */
+.download-control .ri-play-fill {
+  margin-left: 3px;
+}
+
+.download-control.small {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}

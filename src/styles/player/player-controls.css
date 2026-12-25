@@ -1,0 +1,71 @@
+.player-controls {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 18px;
+}
+
+.player-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 12px -8px 0;
+}
+
+.player-buttons time {
+  margin: 0 auto 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.player-buttons time span {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.player-buttons .ui-button.icon-only {
+  width: 44px;
+  height: 44px;
+  color: #fff;
+}
+
+.player-buttons .ui-button i {
+  font-size: 21px;
+}
+
+.player-buttons .player-play i {
+  font-size: 28px;
+}
+
+.player-buttons .ui-button:is([aria-expanded="true"], [aria-pressed="true"]) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.mini .player-controls {
+  left: 12px;
+  right: 12px;
+  bottom: 6px;
+}
+
+.mini .player-buttons {
+  gap: 2px;
+  margin: 2px -4px 0;
+}
+
+.mini .player-buttons time {
+  margin-left: 6px;
+  font-size: 13px;
+}
+
+.mini .player-buttons .ui-button.icon-only {
+  width: 36px;
+  height: 36px;
+}
+
+.mini .player-buttons .ui-button i {
+  font-size: 18px;
+}
+
+.mini .player-buttons .player-play i {
+  font-size: 24px;
+}

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 use super::release::{normalize_name, release_name, ReleaseInfo, Scope, Subtitles};
-use crate::anime_db::{AnimeEpisode, ShowLayout};
+use crate::anime::{AnimeEpisode, ShowLayout};
 use super::SearchResult;
 
 /// what the results are being ranked for.
@@ -117,12 +117,25 @@ fn read_numbering(season: Option<u32>, first: u32, last: u32, named: usize, layo
         }
         let k = s.saturating_sub(1) as usize;
         if let Some(entry) = layout.entries.get(k).filter(|_| s >= 1 && names_it(k)) {
-            if entry.episodes.map_or(true, |n| last <= n) {
+            if entry.episodes.is_none_or(|n| last <= n) {
                 return Numbering::From(entry.offset);
             }
         }
     }
-    Numbering::From(layout.offset(named))
+    let offset = layout.offset(named);
+    // "part 2 - 13" after twelve episodes of part 1 still counts from the start of the show
+    let is_last = named + 1 == layout.entries.len();
+    let runs_over = layout.entries.get(named).and_then(|entry| entry.episodes).is_some_and(|n| last > n);
+    let counts_on = is_last && runs_over && first > offset;
+    Numbering::From(if counts_on { 0 } else { offset })
+}
+
+/// the entry a release is about. "part 2" only counts when nothing else in the name says more.
+fn entry_named_by(info: &ReleaseInfo, title: &str, layout: &ShowLayout) -> usize {
+    match (layout.named_entry(title), info.season, info.part) {
+        (0, None, Some(part)) if part > 1 => layout.numbered_entry(part).unwrap_or(0),
+        (named, ..) => named,
+    }
 }
 
 /// how an anime release relates to tmdb episode `tmdb` (season, episode), which anilist
@@ -131,7 +144,7 @@ fn read_numbering(season: Option<u32>, first: u32, last: u32, named: usize, layo
 /// ("Stardust Crusaders - 25"), and a release has to be read one way throughout.
 pub fn anime_match(info: &ReleaseInfo, title: &str, anime: &AnimeEpisode, tmdb: (u32, u32), layout: &ShowLayout) -> MatchKind {
     let wanted = anime.season.saturating_sub(1) as usize;
-    let named = layout.named_entry(title);
+    let named = entry_named_by(info, title, layout);
     // a name that points at an unrelated entry (diamond is unbreakable for an egypt-hen
     // episode) rules the release out whatever its numbers say
     let elsewhere = named != wanted && named != 0 && !layout.related(named, wanted);
@@ -166,7 +179,7 @@ pub fn anime_match(info: &ReleaseInfo, title: &str, anime: &AnimeEpisode, tmdb: 
         },
         Scope::Seasons => {
             let tmdb_seasons = info.season.is_some_and(|s| layout.has_tmdb_season(s))
-                && info.season_end.map_or(true, |s| layout.has_tmdb_season(s));
+                && info.season_end.is_none_or(|s| layout.has_tmdb_season(s));
             let season = if tmdb_seasons || layout.entries.is_empty() { tmdb.0 } else { anime.season };
             holds(within(season, info.season, info.season_end), MatchKind::Pack)
         }
@@ -174,11 +187,6 @@ pub fn anime_match(info: &ReleaseInfo, title: &str, anime: &AnimeEpisode, tmdb: 
         Scope::Unknown if named != 0 && named == wanted => MatchKind::Pack,
         Scope::Unknown => MatchKind::Unknown,
     }
-}
-
-/// whether a result holds the requested episode, directly or as part of a batch.
-pub fn matches_episode(result: &SearchResult, season: u32, episode: u32) -> bool {
-    matches!(episode_match(&result.release, season, episode), MatchKind::Exact | MatchKind::Pack)
 }
 
 fn movie_match(result: &SearchResult, ctx: &RankContext) -> MatchKind {
@@ -318,16 +326,15 @@ pub fn rank_result(r: &mut SearchResult, ctx: &RankContext) {
     r.relevance = score;
 }
 
-pub fn rank_results(results: &mut [SearchResult], ctx: &RankContext) {
-    for r in results.iter_mut() {
-        rank_result(r, ctx);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::release::parse_release;
     use super::*;
+
+    /// whether a result holds the requested episode, directly or as part of a batch.
+    fn matches_episode(result: &SearchResult, season: u32, episode: u32) -> bool {
+        matches!(episode_match(&result.release, season, episode), MatchKind::Exact | MatchKind::Pack)
+    }
 
     fn result(title: &str, seeds: u32, size: &str) -> SearchResult {
         SearchResult {
@@ -412,10 +419,10 @@ mod tests {
     }
 
     fn jojo_ctx(season: u32, episode: u32) -> RankContext {
-        use crate::anime_db::tests::{jojo, jojo_counts};
+        use crate::anime::numbering::tests::{jojo, jojo_counts};
         let entries = jojo();
         let layout = ShowLayout::new(&entries, jojo_counts());
-        let tmdb = crate::anime_db::TmdbEpisode {
+        let tmdb = crate::anime::TmdbEpisode {
             season,
             episode,
             season_episode_counts: jojo_counts(),
@@ -427,7 +434,7 @@ mod tests {
             is_anime: true,
             season: Some(season),
             episode: Some(episode),
-            anime: crate::anime_db::map_episode(&entries, &tmdb),
+            anime: crate::anime::numbering::map_episode(&entries, &tmdb),
             anime_layout: layout,
             ..Default::default()
         }
@@ -484,7 +491,7 @@ mod tests {
     #[test]
     fn jojo_pack_files_each_hold_their_own_episode() {
         // a pack named in tmdb's numbering, as auto-assign walks it
-        let counts = crate::anime_db::tests::jojo_counts();
+        let counts = crate::anime::numbering::tests::jojo_counts();
         let mut files = Vec::new();
         for (season, n) in &counts {
             for e in 1..=*n {
@@ -551,8 +558,8 @@ mod tests {
             }),
             anime_layout: ShowLayout {
                 entries: vec![
-                    crate::anime_db::EntryLayout { offset: 0, episodes: Some(28), words: vec![] },
-                    crate::anime_db::EntryLayout { offset: 28, episodes: Some(10), words: vec!["2nd".into()] },
+                    crate::anime::layout::EntryLayout { offset: 0, episodes: Some(28), words: vec![] },
+                    crate::anime::layout::EntryLayout { offset: 28, episodes: Some(10), words: vec!["2nd".into()] },
                 ],
                 season_counts: std::collections::HashMap::from([(1, 38)]),
             },
@@ -582,12 +589,61 @@ mod tests {
         let mut right = result("Dune 2021 1080p BluRay", 100, "2 GB");
         let mut remake = result("Dune 1984 1080p BluRay", 100, "2 GB");
         let mut cam = result("Dune 2021 HDCAM", 300, "2 GB");
-        rank_results(std::slice::from_mut(&mut right), &ctx);
-        rank_results(std::slice::from_mut(&mut remake), &ctx);
-        rank_results(std::slice::from_mut(&mut cam), &ctx);
+        rank_result(&mut right, &ctx);
+        rank_result(&mut remake, &ctx);
+        rank_result(&mut cam, &ctx);
         assert!(right.has_release_year);
         assert_eq!(remake.match_kind, MatchKind::Mismatch);
         assert!(right.relevance > remake.relevance);
         assert!(right.relevance > cam.relevance);
+    }
+
+    /// anilist splits nier's 24 episodes in two, the second known as "2nd season" and "cour 2".
+    fn nier_layout() -> ShowLayout {
+        let entry = |offset, words: &[&str]| crate::anime::layout::EntryLayout {
+            offset,
+            episodes: Some(12),
+            words: words.iter().map(|w| w.to_string()).collect(),
+        };
+        ShowLayout {
+            entries: vec![entry(0, &[]), entry(12, &["2", "2nd"])],
+            season_counts: std::collections::HashMap::from([(1, 24)]),
+        }
+    }
+
+    /// the tmdb episodes of nier that a file holds.
+    fn nier_episodes_in(name: &str) -> Vec<u32> {
+        let layout = nier_layout();
+        let holds = |episode: &u32| {
+            let second = *episode > 12;
+            let anime = AnimeEpisode {
+                anilist_id: 1,
+                title: String::new(),
+                franchise_title: String::new(),
+                titles: vec![],
+                season: if second { 2 } else { 1 },
+                episode: if second { episode - 12 } else { *episode },
+                absolute_episode: *episode,
+                episodes: Some(12),
+            };
+            anime_match(&parse_release(name), name, &anime, (1, *episode), &layout) == MatchKind::Exact
+        };
+        (1..=24).filter(holds).collect()
+    }
+
+    #[test]
+    fn packs_that_count_each_part_from_one() {
+        for n in 1..=12 {
+            let first = format!("[DB]NieR Automata Ver1.1a_-_{n:02}_(Dual Audio_10bit_BD1080p_x265).mkv");
+            let second = format!("[DB]NieR Automata Ver1.1a Part 2_-_{n:02}_(Dual Audio_10bit_BD1080p_x265).mkv");
+            assert_eq!(nier_episodes_in(&first), vec![n]);
+            assert_eq!(nier_episodes_in(&second), vec![n + 12]);
+        }
+        for n in 13..=24 {
+            assert_eq!(nier_episodes_in(&format!("[Group] NieR Automata Ver1.1a Part 2 - {n} [1080p].mkv")), vec![n]);
+        }
+        for n in 1..=24 {
+            assert_eq!(nier_episodes_in(&format!("[Judas] NieR-Automata Ver1.1a - S01E{n:02}v2.mkv")), vec![n]);
+        }
     }
 }

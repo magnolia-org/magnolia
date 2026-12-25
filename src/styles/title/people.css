@@ -1,0 +1,43 @@
+.person {
+  flex: none;
+  width: 148px;
+}
+
+.person-photo {
+  display: grid;
+  place-items: center;
+  height: 196px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #1a1a1a;
+  font-size: 32px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.person-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person strong {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #fff;
+}
+
+.person small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.person:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

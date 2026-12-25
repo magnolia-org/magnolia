@@ -1,138 +1,105 @@
+//! which torrent file plays each episode. movies are season 0, episode 0.
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::path::Path;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+use crate::storage::JsonFile;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EpisodeTorrent {
     pub magnet_link: String,
-    pub file_index: usize, // The specific file index within the torrent
+    pub file_index: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SeasonTorrent {
-    // Map episode number to torrent info
+/// the torrent file picked for one episode.
+#[derive(Debug, Clone)]
+pub struct Selection {
+    pub season: u32,
+    pub episode: u32,
+    pub torrent: EpisodeTorrent,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SeasonTorrents {
     pub episodes: HashMap<u32, EpisodeTorrent>,
-    // If a batch torrent covers the whole season, we might store it here
-    // For now, we'll just map each episode individually, even if they share the same magnet link
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ShowHistory {
-    // Map season number to season info
-    pub seasons: HashMap<u32, SeasonTorrent>,
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ShowTorrents {
+    pub seasons: HashMap<u32, SeasonTorrents>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct HistoryData {
-    // Map show ID (TMDB ID) to history
-    pub shows: HashMap<u32, ShowHistory>,
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SavedTorrents {
+    /// by tmdb id
+    shows: HashMap<u32, ShowTorrents>,
 }
 
 pub struct TrackingManager {
-    file_path: PathBuf,
-    data: Arc<RwLock<HistoryData>>,
+    file: JsonFile<SavedTorrents>,
 }
 
 impl TrackingManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
-        let file_path = app_data_dir.join("history.json");
-        let data = if file_path.exists() {
-            let content = fs::read_to_string(&file_path).unwrap_or_default();
-            serde_json::from_str(&content).unwrap_or_default()
-        } else {
-            HistoryData::default()
-        };
-
-        Self {
-            file_path,
-            data: Arc::new(RwLock::new(data)),
-        }
+    pub fn new(data_dir: &Path) -> Self {
+        Self { file: JsonFile::open(data_dir.join("history.json")) }
     }
 
-    pub async fn save_selection(&self, show_id: u32, season: u32, episode: u32, magnet_link: String, file_index: usize) {
-        let mut data = self.data.write().await;
-        
-        let show = data.shows.entry(show_id).or_default();
-        let season_data = show.seasons.entry(season).or_insert_with(|| SeasonTorrent {
-            episodes: HashMap::new(),
-        });
-
-        season_data.episodes.insert(episode, EpisodeTorrent {
-            magnet_link,
-            file_index,
-        });
-
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
-    }
-    
-    pub async fn save_multiple_selections(&self, show_id: u32, selections: Vec<(u32, u32, String, usize)>) {
-        let mut data = self.data.write().await;
-        
-        let show = data.shows.entry(show_id).or_default();
-        
-        for (season, episode, magnet_link, file_index) in selections {
-            let season_data = show.seasons.entry(season).or_insert_with(|| SeasonTorrent {
-                episodes: HashMap::new(),
-            });
-            
-            season_data.episodes.insert(episode, EpisodeTorrent {
-                magnet_link,
-                file_index,
-            });
-        }
-
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
-    }
-
-    pub async fn get_selection(&self, show_id: u32, season: u32, episode: u32) -> Option<EpisodeTorrent> {
-        let data = self.data.read().await;
-        data.shows.get(&show_id)
-            .and_then(|show| show.seasons.get(&season))
-            .and_then(|season_data| season_data.episodes.get(&episode))
-            .cloned()
-    }
-
-    pub async fn get_all_selections(&self, show_id: u32) -> Option<ShowHistory> {
-        let data = self.data.read().await;
-        data.shows.get(&show_id).cloned()
-    }
-
-    pub async fn remove_selection(&self, show_id: u32, season: u32, episode: u32) {
-        let mut data = self.data.write().await;
-        
-        if let Some(show) = data.shows.get_mut(&show_id) {
-            if let Some(season_data) = show.seasons.get_mut(&season) {
-                season_data.episodes.remove(&episode);
+    pub fn save(&self, show_id: u32, selections: impl IntoIterator<Item = Selection>) {
+        self.file.update(|saved| {
+            let show = saved.shows.entry(show_id).or_default();
+            for Selection { season, episode, torrent } in selections {
+                show.seasons.entry(season).or_default().episodes.insert(episode, torrent);
             }
-        }
-
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
+        });
     }
 
-    pub async fn remove_all_by_magnet(&self, show_id: u32, magnet_link: String) {
-        let mut data = self.data.write().await;
+    pub fn get(&self, show_id: u32, season: u32, episode: u32) -> Option<EpisodeTorrent> {
+        self.file
+            .read(|saved| saved.shows.get(&show_id)?.seasons.get(&season)?.episodes.get(&episode).cloned())
+    }
 
-        if let Some(show) = data.shows.get_mut(&show_id) {
-            for season_data in show.seasons.values_mut() {
-                season_data.episodes.retain(|_, ep| ep.magnet_link != magnet_link);
+    pub fn get_show(&self, show_id: u32) -> Option<ShowTorrents> {
+        self.file.read(|saved| saved.shows.get(&show_id).cloned())
+    }
+
+    pub fn remove(&self, show_id: u32, season: u32, episode: u32) {
+        self.file.update(|saved| {
+            saved.shows.get_mut(&show_id)?.seasons.get_mut(&season)?.episodes.remove(&episode)
+        });
+    }
+
+    /// forgets a torrent for every episode that plays from it.
+    pub fn remove_torrent(&self, show_id: u32, magnet_link: &str) {
+        self.file.update(|saved| {
+            let seasons = saved.shows.get_mut(&show_id).into_iter().flat_map(|show| show.seasons.values_mut());
+            for season in seasons {
+                season.episodes.retain(|_, torrent| torrent.magnet_link != magnet_link);
             }
-        }
+        });
+    }
+}
 
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn selection(episode: u32, magnet_link: &str) -> Selection {
+        let torrent = EpisodeTorrent { magnet_link: magnet_link.to_string(), file_index: episode as usize };
+        Selection { season: 1, episode, torrent }
+    }
+
+    #[test]
+    fn a_removed_torrent_leaves_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let tracking = TrackingManager::new(dir.path());
+        tracking.save(7, [selection(1, "pack"), selection(2, "pack"), selection(3, "single")]);
+        tracking.remove_torrent(7, "pack");
+
+        assert_eq!(tracking.get(7, 1, 1), None);
+        assert_eq!(tracking.get(7, 1, 3).unwrap().file_index, 3);
+
+        tracking.remove(7, 1, 3);
+        assert_eq!(TrackingManager::new(dir.path()).get(7, 1, 3), None);
     }
 }

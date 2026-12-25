@@ -1,0 +1,16 @@
+.home-page {
+  --page-margin: 40px;
+}
+
+.home-page.no-hero {
+  padding-top: calc(var(--titlebar-height) + 30px);
+}
+
+.home-rows {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+  padding: 0 var(--page-margin) 40px;
+}

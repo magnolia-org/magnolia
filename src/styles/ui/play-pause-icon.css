@@ -1,0 +1,10 @@
+.play-pause-icon svg {
+  display: block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+  /* rounds the corners and closes the cut between the halves */
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}

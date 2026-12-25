@@ -1,0 +1,186 @@
+/* the page takes the artwork's color, which fades out below the hero */
+.hero-ground {
+  --hero-height: max(604px, min(46.5vw, 67vh));
+
+  background: linear-gradient(var(--ground) 0 var(--hero-height), #0a0a0a calc(var(--hero-height) + 436px)) #0a0a0a;
+}
+
+/* one image under one static scrim, with no blur or mask to repaint while scrolling */
+.title-art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: min(80%, var(--hero-height) * 1.72);
+  aspect-ratio: 16 / 9;
+}
+
+.title-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.title-art::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 -1px -1px;
+  background:
+    linear-gradient(
+      90deg,
+      var(--ground) 0%,
+      color-mix(in srgb, var(--ground) 92%, transparent) 14%,
+      color-mix(in srgb, var(--ground) 68%, transparent) 32%,
+      color-mix(in srgb, var(--ground) 28%, transparent) 52%,
+      transparent 74%
+    ),
+    linear-gradient(
+      0deg,
+      var(--ground) 0%,
+      color-mix(in srgb, var(--ground) 86%, transparent) 16%,
+      color-mix(in srgb, var(--ground) 48%, transparent) 36%,
+      transparent 64%
+    ),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0, transparent 120px);
+}
+
+.title-back {
+  position: absolute;
+  left: 24px;
+  top: 66px;
+  z-index: 2;
+}
+
+.title-back .key-hint {
+  margin-left: 4px;
+}
+
+.title-hero {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 40px;
+  min-height: var(--hero-height);
+  /* the top clears the back button when a long overview makes the hero grow */
+  padding: 126px 40px 0;
+}
+
+.title-hero:has(.popover.open) {
+  z-index: 3;
+}
+
+.title-poster {
+  flex: none;
+  width: 232px;
+  height: 348px;
+  border-radius: 16px;
+  background: #161616;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.title-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.title-info {
+  position: relative;
+  width: 600px;
+}
+
+.title-name {
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  color: #fff;
+}
+
+.title-tagline {
+  margin-top: 12px;
+  font-size: 17px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.title-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 20px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.title-text .ui-tags {
+  margin-top: 14px;
+}
+
+.title-overview {
+  margin-top: 18px;
+  font-size: 16px;
+  line-height: 1.55;
+  text-wrap: pretty;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.title-actions,
+.title-more-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.title-actions {
+  margin-top: 26px;
+}
+
+/* sits right above the buttons, where the text fades out to make room */
+.title-status {
+  position: absolute;
+  left: 0;
+  bottom: 82px;
+  display: grid;
+  gap: 6px;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.86);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+/* the episode name can arrive late, so its line is there from the start */
+.title-status.episode {
+  min-height: 27px;
+}
+
+.title-status span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  color: #fff;
+}
+
+.title-status i {
+  font-size: 18px;
+}
+
+.title-status .warning i {
+  color: var(--warn);
+}
+
+/* the same height as a typical title's text, so nothing jumps once that arrives */
+.title-text-skeleton {
+  display: grid;
+  gap: 11px;
+  padding-top: 18px;
+}
+
+.title-text-skeleton :nth-child(-n + 3) {
+  margin-bottom: 7px;
+}

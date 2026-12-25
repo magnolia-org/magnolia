@@ -135,7 +135,7 @@ select_asset_url() {
   fi
 
   candidate="$(printf '%s\n' "$asset_urls" \
-    | grep -Ei '(linux|gnu|musl).*(tar\.gz|tgz|zip|so(\..+)?)$' \
+    | grep -Ei '(linux|gnu|musl).*(tar\.[gx]z|t[gx]z|zip|so(\..+)?)$' \
     | grep -Ei "$arch_pattern" \
     | head -n 1 || true)"
   if [[ -n "$candidate" ]]; then
@@ -144,7 +144,7 @@ select_asset_url() {
   fi
 
   candidate="$(printf '%s\n' "$asset_urls" \
-    | grep -Ei '(linux|gnu|musl).*(tar\.gz|tgz|zip|so(\..+)?)$' \
+    | grep -Ei '(linux|gnu|musl).*(tar\.[gx]z|t[gx]z|zip|so(\..+)?)$' \
     | grep -Ei 'universal|all' \
     | head -n 1 || true)"
   if [[ -n "$candidate" ]]; then
@@ -153,7 +153,7 @@ select_asset_url() {
   fi
 
   candidate="$(printf '%s\n' "$asset_urls" \
-    | grep -Ei '(linux|gnu|musl).*(tar\.gz|tgz|zip|so(\..+)?)$' \
+    | grep -Ei '(linux|gnu|musl).*(tar\.[gx]z|t[gx]z|zip|so(\..+)?)$' \
     | head -n 1 || true)"
   if [[ -n "$candidate" ]]; then
     echo "$candidate"
@@ -161,7 +161,7 @@ select_asset_url() {
   fi
 
   candidate="$(printf '%s\n' "$asset_urls" \
-    | grep -Ei '(tar\.gz|tgz|zip|so(\..+)?)$' \
+    | grep -Ei '(tar\.[gx]z|t[gx]z|zip|so(\..+)?)$' \
     | grep -Ei "$arch_pattern" \
     | head -n 1 || true)"
   if [[ -n "$candidate" ]]; then
@@ -170,7 +170,7 @@ select_asset_url() {
   fi
 
   candidate="$(printf '%s\n' "$asset_urls" \
-    | grep -Ei '(tar\.gz|tgz|zip|so(\..+)?)$' \
+    | grep -Ei '(tar\.[gx]z|t[gx]z|zip|so(\..+)?)$' \
     | head -n 1 || true)"
   if [[ -n "$candidate" ]]; then
     echo "$candidate"
@@ -225,6 +225,9 @@ extract_asset() {
   case "$file_name" in
     *.tar.gz|*.tgz)
       tar -xzf "$asset_file" -C "$extract_dir"
+      ;;
+    *.tar.xz|*.txz)
+      tar -xJf "$asset_file" -C "$extract_dir"
       ;;
     *.zip)
       unzip -q "$asset_file" -d "$extract_dir"
@@ -415,10 +418,10 @@ download_mpv() {
   local default_release_repo
   local default_release_tag
   default_release_repo="$(get_runtime_release_config_value "MPV_RELEASE_REPO" "")"
-  default_release_tag="$(get_runtime_release_config_value "MPV_RELEASE_TAG" "")"
+  default_release_tag="$(get_runtime_release_config_value "MPV_RELEASE_TAG_LINUX" "")"
   if [[ -z "$default_release_repo" || -z "$default_release_tag" ]]; then
     echo "[ERROR] Missing MPV release defaults in $RUNTIME_RELEASE_CONFIG_FILE"
-    echo "[ERROR] Expected keys: MPV_RELEASE_REPO and MPV_RELEASE_TAG"
+    echo "[ERROR] Expected keys: MPV_RELEASE_REPO and MPV_RELEASE_TAG_LINUX"
     exit 1
   fi
   local release_repo="${MPV_RELEASE_REPO:-$default_release_repo}"

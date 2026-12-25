@@ -1,0 +1,16 @@
+.title-tabs-skeleton {
+  justify-content: flex-start;
+  gap: 32px;
+}
+
+.people-skeleton {
+  display: flex;
+  gap: 16px;
+  margin: 79px -40px 0 0;
+  overflow: hidden;
+}
+
+.people-skeleton > div {
+  display: grid;
+  gap: 8px;
+}

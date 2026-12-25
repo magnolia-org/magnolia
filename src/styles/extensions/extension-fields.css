@@ -1,0 +1,33 @@
+.extension-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 8px;
+  margin: 0 12px 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.26);
+}
+
+.extension-field {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* the last text field shares its line with the button */
+label.extension-field:last-of-type {
+  flex-basis: 260px;
+}
+
+.extension-field.inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.extension-fields > .ui-button {
+  margin-left: auto;
+}

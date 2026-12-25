@@ -1,0 +1,89 @@
+.speed-graph-values {
+  display: flex;
+  align-items: flex-end;
+  gap: 48px;
+}
+
+.speed-graph-values :is(small, strong) {
+  display: block;
+}
+
+.speed-graph-values small,
+.speed-graph-values span,
+.speed-graph-times {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.speed-graph-values strong {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-graph-values .up strong {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.speed-graph-values span {
+  margin-left: auto;
+}
+
+.speed-graph svg {
+  display: block;
+  width: 100%;
+  height: 132px;
+  margin-top: 8px;
+}
+
+.speed-graph path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.speed-graph .area {
+  fill: color-mix(in srgb, var(--accent-color) 18%, transparent);
+}
+
+.speed-graph .down {
+  stroke: var(--accent-color);
+  stroke-width: 2;
+}
+
+.speed-graph path.up {
+  stroke: rgba(255, 255, 255, 0.6);
+  stroke-width: 1.5;
+}
+
+.speed-graph .base {
+  stroke: rgba(255, 255, 255, 0.2);
+}
+
+.speed-graph-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.mini .speed-graph-values {
+  gap: 24px;
+}
+
+.mini .speed-graph-values div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.mini .speed-graph-values strong {
+  font-size: 13px;
+}
+
+.mini .speed-graph svg {
+  height: 78px;
+  margin-top: 4px;
+}
+
+.mini :is(.speed-graph-times, .speed-graph-values span) {
+  display: none;
+}

@@ -273,7 +273,7 @@ impl CompletionTracker {
 
     /// true the first time playback sits in the credits late enough in the file.
     pub fn on_position(&mut self, time: f64, duration: f64) -> bool {
-        if self.completed || !(duration > 0.0) || !time.is_finite() {
+        if self.completed || duration.is_nan() || duration <= 0.0 || !time.is_finite() {
             return false;
         }
         let in_ending = self.chapters.iter().enumerate().any(|(i, (start, is_ending))| {
@@ -289,7 +289,7 @@ impl CompletionTracker {
 
     /// true when the file ended close enough to its end to count as watched.
     pub fn on_end(&mut self, time: f64, duration: f64) -> bool {
-        if self.completed || !(duration > 0.0) || !time.is_finite() {
+        if self.completed || duration.is_nan() || duration <= 0.0 || !time.is_finite() {
             return false;
         }
         if time / duration >= END_FILE_COMPLETION_RATIO {

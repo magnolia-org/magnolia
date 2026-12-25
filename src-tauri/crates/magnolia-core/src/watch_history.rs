@@ -1,9 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::sync::RwLock;
+use std::path::Path;
+
+use crate::storage::JsonFile;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WatchHistoryItem {
@@ -27,6 +26,21 @@ pub struct WatchHistoryItem {
 }
 
 impl WatchHistoryItem {
+    fn is(&self, media_id: u32, media_type: &str) -> bool {
+        self.id == media_id && self.media_type == media_type
+    }
+
+    /// quick play only knows the stored history item, so an update can lack metadata the old entry has.
+    fn fill_gaps_from(&mut self, old: Self) {
+        self.poster_path = self.poster_path.take().or(old.poster_path);
+        self.backdrop_path = self.backdrop_path.take().or(old.backdrop_path);
+        self.release_date = self.release_date.take().or(old.release_date);
+        self.vote_average = self.vote_average.or(old.vote_average);
+        self.number_of_seasons = self.number_of_seasons.or(old.number_of_seasons);
+        self.last_season_number = self.last_season_number.or(old.last_season_number);
+        self.last_season_episode_count = self.last_season_episode_count.or(old.last_season_episode_count);
+    }
+
     /// builds a history entry from tmdb details (or a stored history item) and
     /// the position just recorded for it.
     pub fn from_media(
@@ -91,94 +105,42 @@ impl WatchHistoryItem {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct WatchHistoryData {
-    pub items: Vec<WatchHistoryItem>,
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SavedHistory {
+    items: Vec<WatchHistoryItem>,
 }
 
+const MAX_ITEMS: usize = 20;
+
 pub struct WatchHistoryManager {
-    file_path: PathBuf,
-    data: Arc<RwLock<WatchHistoryData>>,
+    file: JsonFile<SavedHistory>,
 }
 
 impl WatchHistoryManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
-        let file_path = app_data_dir.join("watch_history.json");
-        let data = if file_path.exists() {
-            let content = fs::read_to_string(&file_path).unwrap_or_default();
-            serde_json::from_str(&content).unwrap_or_default()
-        } else {
-            WatchHistoryData::default()
-        };
-
-        Self {
-            file_path,
-            data: Arc::new(RwLock::new(data)),
-        }
+    pub fn new(data_dir: &Path) -> Self {
+        Self { file: JsonFile::open(data_dir.join("watch_history.json")) }
     }
 
-    pub async fn add_item(&self, mut item: WatchHistoryItem) {
-        let mut data = self.data.write().await;
-
-        // quick play only has the stored history item, so keep metadata the new entry lacks
-        if let Some(existing) = data
-            .items
-            .iter()
-            .find(|existing| existing.id == item.id && existing.media_type == item.media_type)
-        {
-            item.poster_path = item.poster_path.or_else(|| existing.poster_path.clone());
-            item.backdrop_path = item.backdrop_path.or_else(|| existing.backdrop_path.clone());
-            item.release_date = item.release_date.or_else(|| existing.release_date.clone());
-            item.vote_average = item.vote_average.or(existing.vote_average);
-            item.number_of_seasons = item.number_of_seasons.or(existing.number_of_seasons);
-            item.last_season_number = item.last_season_number.or(existing.last_season_number);
-            item.last_season_episode_count = item
-                .last_season_episode_count
-                .or(existing.last_season_episode_count);
-        }
-
-        // Remove existing entry if present
-        data.items.retain(|existing| 
-            !(existing.id == item.id && existing.media_type == item.media_type)
-        );
-        
-        // Add to front
-        data.items.insert(0, item);
-        
-        // Keep only last 20 items
-        data.items.truncate(20);
-        
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
+    /// puts a title first, replacing its older entry.
+    pub fn add(&self, mut item: WatchHistoryItem) {
+        self.file.update(|saved| {
+            if let Some(position) = saved.items.iter().position(|old| old.is(item.id, &item.media_type)) {
+                item.fill_gaps_from(saved.items.remove(position));
+            }
+            saved.items.insert(0, item);
+            saved.items.truncate(MAX_ITEMS);
+        });
     }
 
-    pub async fn get_history(&self) -> Vec<WatchHistoryItem> {
-        let data = self.data.read().await;
-        data.items.clone()
+    pub fn get(&self) -> Vec<WatchHistoryItem> {
+        self.file.read(|saved| saved.items.clone())
     }
 
-    pub async fn remove_item(&self, media_id: u32, media_type: String) {
-        let mut data = self.data.write().await;
-        
-        data.items.retain(|item| 
-            !(item.id == media_id && item.media_type == media_type)
-        );
-        
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
+    pub fn remove(&self, media_id: u32, media_type: &str) {
+        self.file.update(|saved| saved.items.retain(|item| !item.is(media_id, media_type)));
     }
 
-    pub async fn clear(&self) {
-        let mut data = self.data.write().await;
-        data.items.clear();
-        
-        // Persist to disk
-        if let Ok(content) = serde_json::to_string_pretty(&*data) {
-            let _ = fs::write(&self.file_path, content);
-        }
+    pub fn clear(&self) {
+        self.file.update(|saved| saved.items.clear());
     }
 }

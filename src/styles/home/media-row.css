@@ -1,0 +1,19 @@
+.media-row-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-bottom: 16px;
+}
+
+.media-row-heading h2 {
+  flex: 1;
+}
+
+.media-row-failed {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 64px;
+  color: var(--text-dim);
+}

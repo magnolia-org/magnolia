@@ -1,0 +1,159 @@
+.download-card {
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--surface-menu);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px var(--line);
+}
+
+.download-card + .download-card {
+  margin-top: 8px;
+}
+
+.download-card-main {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 92px;
+  padding-right: 18px;
+}
+
+.download-card-art {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: -2;
+  width: 68%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 28%;
+}
+
+/* keeps the text and the buttons readable on top of the artwork */
+.download-card-main::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, var(--surface-menu) 32%, rgba(24, 24, 24, 0.2) 56%, rgba(24, 24, 24, 0.3) 66%, rgba(24, 24, 24, 0.9) 84%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px var(--line);
+  border-radius: 18px;
+}
+
+.download-card:has(ul) .download-card-main::before {
+  border-radius: 18px 18px 0 0;
+}
+
+.download-card-open {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding-left: 20px;
+}
+
+.download-card-open:focus-visible {
+  border-radius: 18px;
+  outline-offset: -2px;
+}
+
+.download-card-open strong {
+  display: block;
+  overflow: hidden;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+}
+
+.download-card-open small {
+  display: block;
+  margin-top: 1px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* the same color as in the storage bar */
+.download-card-open .stored::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 3px;
+  background: var(--color);
+}
+
+.download-card-open .failed {
+  color: var(--bad);
+}
+
+/* without a disc the arrow takes its place, right in the middle of it */
+.download-card-main > .ui-button.bare:last-child {
+  margin: 0 3px;
+}
+
+.download-card-main > .ui-button.main {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+
+.download-card .ui-button.main .ri-play-fill {
+  margin-left: 3px;
+}
+
+.download-card ul {
+  padding: 8px;
+  list-style: none;
+}
+
+.downloaded-episode {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  /* puts the buttons below those of the title */
+  padding-right: 13px;
+  border-radius: 12px;
+}
+
+.downloaded-episode:is(:hover, :focus-within) {
+  background: var(--fill-soft);
+}
+
+.downloaded-episode > button:first-child {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.downloaded-episode span {
+  color: var(--text-dim);
+}
+
+.downloaded-episode strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+}
+
+.downloaded-episode small {
+  font-size: 13px;
+  color: var(--text-dim);
+}

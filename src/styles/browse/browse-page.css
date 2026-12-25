@@ -1,0 +1,65 @@
+.browse-page {
+  position: relative;
+  min-height: 100%;
+  padding: 128px 40px 40px;
+}
+
+.browse-page h1 {
+  font-size: 44px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  color: #fff;
+}
+
+.browse-back {
+  position: absolute;
+  left: 24px;
+  top: 66px;
+}
+
+.browse-page .key-hint {
+  margin-left: 4px;
+}
+
+.browse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 16px;
+  margin-top: 26px;
+}
+
+.browse-skeleton {
+  aspect-ratio: 2 / 3;
+}
+
+.browse-end {
+  height: 1px;
+}
+
+/* takes over once the heading has scrolled out of view */
+.browse-bar {
+  position: fixed;
+  inset: var(--titlebar-height) 0 auto;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 60px;
+  padding: 0 40px 0 24px;
+  background: #131313;
+  box-shadow: 0 1px 0 var(--line), 0 14px 30px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.browse-bar.shown {
+  opacity: 1;
+}
+
+.browse-bar > span {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #fff;
+}

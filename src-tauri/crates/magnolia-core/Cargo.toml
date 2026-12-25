@@ -13,14 +13,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 anyhow = "1"
-tracing = "0.1"
 log = "0.4"
 
-librqbit = { version = "9.0.1", features = ["storage_middleware"] }
+librqbit = { version = "9.1.0", features = ["storage_middleware"] }
 bytes = "1"
 url = "2"
 axum = { version = "0.8", features = ["http2"] }
-tower-http = { version = "0.7", features = ["cors"] }
 tokio-util = { version = "0.7", features = ["io"] }
 futures-util = "0.3"
 
@@ -28,6 +26,9 @@ reqwest = { version = "0.13", features = ["json", "blocking", "query"] }
 regex = "1.10"
 rhai = { version = "1", features = ["sync", "serde"] }
 urlencoding = "2.1"
+encoding_rs = "0.8"
+getrandom = "0.4"
+base64 = "0.23"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

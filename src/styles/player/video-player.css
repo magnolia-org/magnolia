@@ -1,0 +1,246 @@
+/* mpv draws behind the window's page, so everything here stays see-through except the controls */
+.video-player {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+  color: #fff;
+}
+
+.video-player.fullscreen {
+  z-index: 10002;
+}
+
+.video-player.covered {
+  visibility: hidden;
+}
+
+.video-player.idle,
+.video-player.idle .player-surface {
+  cursor: none;
+}
+
+/* light enough to stand out from a dark scene */
+.video-player .ui-button.solid {
+  background: rgba(38, 38, 38, 0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 16px -6px rgba(0, 0, 0, 0.7);
+}
+
+.video-player .ui-button.solid:hover {
+  background: rgba(54, 54, 54, 0.96);
+}
+
+.player-surface {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+
+/* only the edges get darker, so the picture stays as it is */
+.player-shade::before,
+.player-shade::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.player-shade::before {
+  top: 0;
+  height: 190px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.36) 45%, transparent);
+}
+
+.player-shade::after {
+  bottom: 0;
+  height: 250px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.66) 40%, transparent);
+}
+
+:is(.player-shade, .player-heading, .player-controls, .player-grip) {
+  transition: opacity 0.25s ease, visibility 0s;
+}
+
+.video-player.idle :is(.player-shade, .player-heading, .player-controls, .player-grip) {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.25s ease, visibility 0s 0.25s;
+}
+
+.player-heading {
+  position: absolute;
+  left: 24px;
+  top: calc(var(--titlebar-height) + 2px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.fullscreen .player-heading {
+  top: 24px;
+}
+
+.player-heading h2 {
+  font-size: 17px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.player-heading p {
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.player-spinner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px;
+  border-radius: 50%;
+  background: rgba(12, 12, 12, 0.72);
+  pointer-events: none;
+}
+
+.player-spinner::after {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  background: conic-gradient(from 90deg, transparent 20%, #fff);
+  -webkit-mask: radial-gradient(circle, transparent 16px, #000 17px);
+  mask: radial-gradient(circle, transparent 16px, #000 17px);
+  animation: player-spin 0.9s linear infinite;
+}
+
+@keyframes player-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.player-flash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px 0 14px;
+  border-radius: 24px;
+  background: rgba(12, 12, 12, 0.82);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.player-flash i {
+  font-size: 22px;
+}
+
+.player-flash.icon-only {
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.player-flash.icon-only i {
+  font-size: 30px;
+}
+
+.player-flash .nudge-left {
+  --nudge: -8px 0;
+}
+
+.player-flash .nudge-right {
+  --nudge: 8px 0;
+}
+
+.player-flash .nudge-up {
+  --nudge: 0 -6px;
+}
+
+.player-flash .nudge-down {
+  --nudge: 0 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .player-flash i[class*="nudge-"] {
+    animation: player-flash-nudge 0.2s var(--ease-out);
+  }
+}
+
+@keyframes player-flash-nudge {
+  from {
+    translate: var(--nudge);
+  }
+}
+
+.player-flash.left {
+  left: 20%;
+}
+
+.player-flash.right {
+  left: 80%;
+}
+
+.player-problem {
+  position: absolute;
+  right: 24px;
+  bottom: 112px;
+  width: 348px;
+  border-radius: 14px;
+  background: var(--surface-menu);
+}
+
+/* the mini player: the same parts in a window the size of a thumbnail */
+.video-player.mini .player-shade::before {
+  height: 90px;
+}
+
+.video-player.mini .player-shade::after {
+  height: 130px;
+}
+
+.player-grip {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 120px;
+  height: 28px;
+  translate: -50%;
+  cursor: grab;
+}
+
+.player-grip::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.6);
+  translate: -50%;
+  pointer-events: none;
+}
+
+.mini .player-problem {
+  right: 12px;
+  bottom: 70px;
+  width: calc(100% - 24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-spinner::after {
+    animation-duration: 2.4s;
+  }
+}

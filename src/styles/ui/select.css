@@ -1,0 +1,50 @@
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px 0 14px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.select-trigger:hover {
+  background: var(--fill-hover);
+}
+
+.select-trigger span {
+  flex: 1;
+}
+
+.select-trigger small {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.select-trigger i {
+  font-size: 18px;
+  color: var(--text-dim);
+  transition: rotate 0.18s ease;
+}
+
+.select-trigger[aria-expanded="true"] i {
+  rotate: 180deg;
+}
+
+.select-trigger.small {
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border-radius: 10px;
+}
+
+:is(.select-trigger, .menu-row) img {
+  width: 21px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: cover;
+}

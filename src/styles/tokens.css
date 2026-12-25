@@ -1,0 +1,33 @@
+:root {
+  --bg-primary: #0a0a0a;
+
+  --text-primary: rgba(255, 255, 255, 0.9);
+
+  --accent-color: #d376c3;
+  --accent-light: color-mix(in srgb, var(--accent-color) 40%, white);
+
+  --border-radius-sm: 8px;
+
+  --titlebar-height: 50px;
+
+  /* neutral surfaces, the accent is kept for progress and focus */
+  --surface-raised: linear-gradient(180deg, #faf9fa 0%, #e6e3e7 52%, #cfcbd1 100%);
+  --surface-raised-hover: linear-gradient(180deg, #fff 0%, #fbfafb 60%, #efedf0 100%);
+  --surface-raised-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgba(20, 18, 21, 0.14);
+  --danger-raised-hover: linear-gradient(180deg, #d95351 0%, #c74443 52%, #b03837 100%);
+  --surface-bar: #151515;
+  --surface-dialog: #111;
+  --surface-menu: #181818;
+  --fill-soft: rgba(255, 255, 255, 0.05);
+  --fill: rgba(255, 255, 255, 0.1);
+  --fill-hover: rgba(255, 255, 255, 0.17);
+  --line: rgba(255, 255, 255, 0.09);
+  --ink: #141215;
+  --text-dim: rgba(255, 255, 255, 0.66);
+  --good: #66e2ac;
+  --warn: #f2bd5c;
+  --bad: #ffa3a3;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+}

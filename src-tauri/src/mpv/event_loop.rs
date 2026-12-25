@@ -1,1060 +1,517 @@
-use super::ffi::{
-    mpv_destroy, mpv_event_id, mpv_format, mpv_free, mpv_get_property_string, mpv_node,
-    mpv_observe_property, mpv_request_log_messages, mpv_wait_event, MpvEventEndFile,
-    MpvEventLogMessage, MpvEventProperty,
-};
-use crate::AppState;
-use log::{debug, error, info, trace, warn};
+//! tells the page what mpv is doing.
+
+use magnolia_core::net;
 use magnolia_core::watch_state::{is_ending_chapter, is_skippable_chapter, CompletionTracker};
 use serde::Serialize;
-use std::ffi::{c_void, CStr, CString};
-use std::os::raw::c_int;
+use serde_json::Value;
+use std::ffi::{c_int, c_void, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+use std::thread::JoinHandle;
+use tauri::{AppHandle, Emitter};
 
-use keepawake::{Builder, KeepAwake};
+use super::ffi::*;
+use super::property::{read_property, read_text};
+use super::wake_lock::WakeLock;
 
-pub struct WakeLockManager {
-    lock: Option<KeepAwake>,
-    is_active: bool,
-}
+/// how long stopping the loop can take.
+const WAIT_SECONDS: f64 = 0.1;
 
-impl WakeLockManager {
-    pub fn new() -> Self {
-        Self {
-            lock: None,
-            is_active: false,
-        }
-    }
+const END_OF_FILE: c_int = 0;
+const END_BY_ERROR: c_int = 4;
 
-    pub fn update(&mut self, should_keep_awake: bool) {
-        if should_keep_awake && !self.is_active {
-            self.enable();
-        } else if !should_keep_awake && self.is_active {
-            self.disable();
-        }
-    }
-
-    fn enable(&mut self) {
-        match Builder::default().display(true).idle(false).create() {
-            Ok(lock) => {
-                self.lock = Some(lock);
-                self.is_active = true;
-                #[cfg(debug_assertions)]
-                println!("[WakeLock] enabled");
-            }
-            Err(e) => {
-                self.lock = None;
-                self.is_active = false;
-                warn!("MPV Event Loop: failed to acquire wakelock: {}", e);
-            }
-        }
-    }
-
-    fn disable(&mut self) {
-        self.lock.take();
-        self.is_active = false;
-        #[cfg(debug_assertions)]
-        println!("[WakeLock] disabled");
-    }
-}
-
-impl Drop for WakeLockManager {
-    fn drop(&mut self) {
-        self.disable();
-    }
-}
+const OBSERVED_PROPERTIES: &[(&str, c_int)] = &[
+    ("time-pos", MPV_FORMAT_DOUBLE),
+    ("duration", MPV_FORMAT_DOUBLE),
+    ("pause", MPV_FORMAT_FLAG),
+    ("seeking", MPV_FORMAT_FLAG),
+    ("paused-for-cache", MPV_FORMAT_FLAG),
+    ("eof-reached", MPV_FORMAT_FLAG),
+    ("demuxer-cache-state", MPV_FORMAT_NODE),
+    ("track-list", MPV_FORMAT_NODE),
+    ("chapter-list", MPV_FORMAT_NODE),
+    ("width", MPV_FORMAT_INT64),
+    ("height", MPV_FORMAT_INT64),
+    ("hwdec-current", MPV_FORMAT_NODE),
+];
 
 #[derive(Serialize, Clone)]
-struct ProgressPayload {
+struct Progress {
     time_pos: f64,
     duration: f64,
-    buffered_pos: f64,
     is_playing: bool,
-    video_bitrate: f64,
+    /// out of data in the middle of playing
     is_buffering: bool,
-    download_speed_bps: f64,
-    // waiting for data after a seek, before playback restarts
+    /// waiting for data after a seek
     is_seeking: bool,
 }
 
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct EndFilePayload {
-    reason: String,
-}
-
-#[derive(Serialize, Clone)]
-struct SeekableRange {
+/// a part of the video that is in memory, in seconds.
+#[derive(Serialize, Clone, PartialEq)]
+struct TimeRange {
     start: f64,
     end: f64,
 }
 
 #[derive(Serialize, Clone)]
-struct SeekableRangesPayload {
-    ranges: Vec<SeekableRange>,
-}
-
-/// Quantized comparison so we only emit when a range boundary moved by a
-/// visible amount (>0.5s) rather than on every cache-state tick.
-fn ranges_roughly_equal(a: &[(f64, f64)], b: &[(f64, f64)]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b.iter())
-            .all(|((s1, e1), (s2, e2))| (s1 - s2).abs() < 0.5 && (e1 - e2).abs() < 0.5)
-}
-
-#[derive(Serialize, Clone)]
-struct MediaTrack {
+struct Track {
     id: i64,
     track_type: String,
     title: String,
     lang: String,
     selected: bool,
     codec: Option<String>,
-    codec_desc: Option<String>,
-    decoder_desc: Option<String>,
-    demux_w: Option<i64>,
-    demux_h: Option<i64>,
-    demux_fps: Option<f64>,
-    demux_bitrate: Option<i64>,
-    demux_samplerate: Option<i64>,
     demux_channels: Option<String>,
-    fps: Option<f64>,
-    w: Option<i64>,
-    h: Option<i64>,
-    is_default: Option<bool>,
     forced: Option<bool>,
     external: Option<bool>,
     external_filename: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
-struct TracksPayload {
-    tracks: Vec<MediaTrack>,
+struct Chapter {
+    time: f64,
+    title: String,
+    is_ending: bool,
+    is_skippable: bool,
 }
 
-fn emit_event<T: Serialize + Clone>(app_handle: &AppHandle, name: &str, payload: T) -> bool {
-    if let Err(e) = app_handle.emit(name, payload) {
-        error!("MPV Event Loop: Failed to emit {}: {:?}", name, e);
-        false
-    } else {
-        true
+/// an mpv client that only receives events.
+struct EventClient(*mut c_void);
+
+// SAFETY: mpv's functions can be called from any thread
+unsafe impl Send for EventClient {}
+
+impl Drop for EventClient {
+    fn drop(&mut self) {
+        unsafe { mpv_destroy(self.0) };
     }
 }
 
-fn emit_progress(
-    app_handle: &AppHandle,
-    time_pos: f64,
-    duration: f64,
-    buffered_pos: f64,
-    is_playing: bool,
-    video_bitrate: f64,
-    is_buffering: bool,
-    download_speed_bps: f64,
-    is_seeking: bool,
-) {
-    emit_event(
-        app_handle,
-        "mpv-progress-update",
-        ProgressPayload {
-            time_pos,
-            duration,
-            buffered_pos,
-            is_playing,
-            video_bitrate,
-            is_buffering,
-            download_speed_bps,
-            is_seeking,
-        },
-    );
+/// runs until it is dropped.
+pub struct EventLoop {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
 }
 
-fn end_file_reason_label(reason: c_int) -> &'static str {
-    match reason {
-        0 => "eof",
-        2 => "stop",
-        3 => "quit",
-        4 => "error",
-        5 => "redirect",
-        _ => "unknown",
-    }
-}
-
-const CACHE_METRIC_ABSOLUTE_TOLERANCE_SECS: f64 = 5.0;
-
-fn sanitize_non_negative_f64(value: f64) -> f64 {
-    if value.is_finite() {
-        value.max(0.0)
-    } else {
-        0.0
-    }
-}
-
-fn is_cache_metric_absolute(time_pos: f64, cache_time_metric: f64) -> bool {
-    let safe_time_pos = sanitize_non_negative_f64(time_pos);
-    let safe_cache_metric = sanitize_non_negative_f64(cache_time_metric);
-    safe_cache_metric + CACHE_METRIC_ABSOLUTE_TOLERANCE_SECS >= safe_time_pos
-}
-
-fn parse_seekable_ranges(cache_state: &serde_json::Value) -> Vec<(f64, f64)> {
-    let mut ranges = Vec::new();
-    let Some(raw_ranges) = cache_state
-        .get("seekable-ranges")
-        .and_then(|value| value.as_array())
-    else {
-        return ranges;
-    };
-
-    for range in raw_ranges {
-        let Some(start) = range.get("start").and_then(|value| value.as_f64()) else {
-            continue;
-        };
-        let Some(end) = range.get("end").and_then(|value| value.as_f64()) else {
-            continue;
-        };
-        let safe_start = sanitize_non_negative_f64(start);
-        let safe_end = sanitize_non_negative_f64(end);
-        if safe_start <= safe_end {
-            ranges.push((safe_start, safe_end));
-        } else {
-            ranges.push((safe_end, safe_start));
-        }
-    }
-
-    ranges
-}
-
-fn extract_download_speed_bps(cache_state: &serde_json::Value) -> f64 {
-    let as_non_negative_f64 = |value: Option<&serde_json::Value>| {
-        value
-            .and_then(|entry| entry.as_f64())
-            .map(sanitize_non_negative_f64)
-            .unwrap_or(0.0)
-    };
-
-    let direct_candidates = [
-        "raw-input-rate",
-        "download-speed",
-        "bytes-per-second",
-        "cache-speed",
-        "fw-bytes-per-second",
-    ];
-
-    for key in direct_candidates {
-        let speed = as_non_negative_f64(cache_state.get(key));
-        if speed > 0.0 {
-            return speed;
-        }
-    }
-
-    let fw_bytes = as_non_negative_f64(cache_state.get("fw-bytes"));
-    let cache_duration = as_non_negative_f64(cache_state.get("cache-duration"));
-    if fw_bytes > 0.0 && cache_duration > 0.0 {
-        return fw_bytes / cache_duration;
-    }
-
-    0.0
-}
-
-fn is_time_in_ranges(time_pos: f64, ranges: &[(f64, f64)]) -> bool {
-    let safe_time_pos = sanitize_non_negative_f64(time_pos);
-    ranges
-        .iter()
-        .any(|(start, end)| safe_time_pos >= *start && safe_time_pos <= *end)
-}
-
-fn compute_buffered_pos(time_pos: f64, duration: f64, cache_time_metric: f64) -> f64 {
-    let safe_time_pos = sanitize_non_negative_f64(time_pos);
-    let safe_cache_metric = sanitize_non_negative_f64(cache_time_metric);
-    let treat_as_absolute = is_cache_metric_absolute(safe_time_pos, safe_cache_metric);
-    let mut buffered_pos = if treat_as_absolute {
-        safe_cache_metric
-    } else {
-        safe_time_pos + safe_cache_metric
-    };
-    if duration.is_finite() && duration > 0.0 {
-        buffered_pos = buffered_pos.min(duration);
-    }
-    buffered_pos.max(safe_time_pos)
-}
-
-fn emit_end_file_and_progress(
-    app_handle: &AppHandle,
-    reason: c_int,
-    last_time_pos: &mut f64,
-    last_duration: f64,
-    last_buffered_pos: &mut f64,
-    last_video_bitrate: &mut f64,
-    completion: &mut CompletionTracker,
-) {
-    let reason_label = end_file_reason_label(reason);
-    // a stop is the player closing or replacing the file, which says nothing about whether it was watched
-    let ended_on_its_own = reason == 0 || reason == 4;
-    if ended_on_its_own && completion.on_end(*last_time_pos, last_duration) {
-        emit_event(app_handle, "mpv-playback-completed", ());
-    }
-    let ended_time_pos = if reason == 0 {
-        if last_duration.is_finite() && last_duration > 0.0 {
-            last_duration
-        } else {
-            *last_time_pos
-        }
-    } else {
-        0.0
-    };
-    #[cfg(debug_assertions)]
-    info!(
-        "MPV Event Loop: End of file reached. reason={} ({})",
-        reason, reason_label
-    );
-    emit_event(
-        app_handle,
-        "mpv-end-file",
-        EndFilePayload {
-            reason: reason_label.to_string(),
-        },
-    );
-    *last_time_pos = ended_time_pos;
-    *last_buffered_pos = ended_time_pos;
-    *last_video_bitrate = 0.0;
-    trace!("MPV time-pos updated: {}", ended_time_pos);
-    emit_progress(
-        app_handle,
-        ended_time_pos,
-        last_duration,
-        ended_time_pos,
-        false,
-        0.0,
-        false,
-        0.0,
-        false,
-    );
-}
-
-fn emit_resize_if_changed(
-    app_handle: &AppHandle,
-    width: i64,
-    height: i64,
-    last_emit_width: &mut i64,
-    last_emit_height: &mut i64,
-) {
-    if width > 0 && height > 0 && (width != *last_emit_width || height != *last_emit_height) {
-        if emit_event(app_handle, "resize_window", (width, height)) {
-            *last_emit_width = width;
-            *last_emit_height = height;
-        }
-    }
-}
-
-fn observe_property(client: *mut c_void, id: u64, name: &str, format: mpv_format) {
-    let c_name = CString::new(name).expect("Property name contains null byte");
-    let result = unsafe { mpv_observe_property(client, id, c_name.as_ptr(), format) };
-    if result < 0 {
-        warn!("MPV: observe_property {} failed with {}", name, result);
-    }
-}
-
-unsafe fn parse_node(node: *mut mpv_node) -> serde_json::Value {
-    let node = &*node;
-    match node.format {
-        mpv_format::MPV_FORMAT_NONE => serde_json::Value::Null,
-        mpv_format::MPV_FORMAT_STRING => {
-            let c_str = CStr::from_ptr(node.u.string);
-            serde_json::Value::String(c_str.to_string_lossy().into_owned())
-        }
-        mpv_format::MPV_FORMAT_FLAG => serde_json::Value::Bool(node.u.flag != 0),
-        mpv_format::MPV_FORMAT_INT64 => serde_json::Value::Number(node.u.int64.into()),
-        mpv_format::MPV_FORMAT_DOUBLE => serde_json::json!(node.u.double),
-        mpv_format::MPV_FORMAT_NODE_ARRAY | mpv_format::MPV_FORMAT_NODE_MAP => {
-            let list = &*node.u.list;
-            if node.format == mpv_format::MPV_FORMAT_NODE_ARRAY {
-                let mut arr = Vec::new();
-                for i in 0..list.num {
-                    arr.push(parse_node(list.values.offset(i as isize)));
+impl EventLoop {
+    /// `client` belongs to the loop from here on.
+    pub fn start(client: *mut c_void, app: AppHandle) -> std::io::Result<Self> {
+        let client = EventClient(client);
+        let stop = Arc::new(AtomicBool::new(false));
+        let should_stop = stop.clone();
+        let thread = std::thread::Builder::new().name("mpv-events".into()).spawn(move || {
+            let emit = move |event: &str, payload| {
+                if let Err(e) = app.emit(event, payload) {
+                    log::error!("failed to emit {event}: {e}");
                 }
-                serde_json::Value::Array(arr)
-            } else {
-                let mut map = serde_json::Map::new();
-                for i in 0..list.num {
-                    let key = CStr::from_ptr(*list.keys.offset(i as isize));
-                    let value = parse_node(list.values.offset(i as isize));
-                    map.insert(key.to_string_lossy().into_owned(), value);
-                }
-                serde_json::Value::Object(map)
-            }
-        }
-        _ => serde_json::Value::Null,
+            };
+            run(client, Playback::new(emit), &should_stop);
+        })?;
+        Ok(Self { stop, thread: Some(thread) })
     }
 }
 
-pub(super) fn mpv_event_loop(
-    app_handle: AppHandle,
-    stop_flag: Arc<AtomicBool>,
-    is_playing: Arc<AtomicBool>,
-    eof_reached: Arc<AtomicBool>,
-) {
-    eof_reached.store(false, Ordering::SeqCst);
-    let event_client: *mut c_void;
-    {
-        let app_state: tauri::State<'_, AppState> = app_handle.state::<AppState>();
-        let mpv_player_guard = match app_state.mpv_player.lock() {
-            Ok(guard) => guard,
-            Err(err) => {
-                error!("Failed to lock MPV player mutex: {}", err);
-                return;
-            }
-        };
-        event_client = match mpv_player_guard.create_client("event_loop_client") {
-            Ok(ptr) => ptr,
-            Err(e) => {
-                error!("Failed to create MPV event client: {}", e);
-                return;
-            }
-        };
+impl Drop for EventLoop {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
+}
 
-    let mut wake_lock_manager = WakeLockManager::new();
+fn run(client: EventClient, mut playback: Playback, stop: &AtomicBool) {
+    for (name, format) in OBSERVED_PROPERTIES {
+        let c_name = CString::new(*name).expect("property names have no null bytes");
+        if unsafe { mpv_observe_property(client.0, 0, c_name.as_ptr(), *format) } < 0 {
+            log::warn!("mpv doesn't know the property {name}");
+        }
+    }
+    unsafe { mpv_request_log_messages(client.0, c"warn".as_ptr()) };
 
-    const TIME_POS_ID: u64 = 1;
-    const DURATION_ID: u64 = 2;
-    const PAUSE_ID: u64 = 3;
-    const WIDTH_ID: u64 = 4;
-    const HEIGHT_ID: u64 = 5;
-    const TRACK_ID: u64 = 6;
-    const VIDEO_BITRATE_ID: u64 = 7;
-    const MEDIA_TITLE_ID: u64 = 8;
-    const EOF_REACHED_ID: u64 = 9;
-    const DEMUXER_CACHE_TIME_ID: u64 = 10;
-    const DEMUXER_CACHE_STATE_ID: u64 = 11;
-    const PAUSED_FOR_CACHE_ID: u64 = 12;
-    const HWDEC_CURRENT_ID: u64 = 13;
-    const CHAPTER_LIST_ID: u64 = 14;
-    const SEEKING_ID: u64 = 15;
-
-    let mut last_time_pos: f64 = 0.0;
-    let mut last_duration: f64 = 0.0;
-    let mut last_is_paused: bool = false;
-    let mut last_video_bitrate: f64 = 0.0;
-    let mut last_demuxer_cache_time: f64 = 0.0;
-    let mut last_buffered_pos: f64 = 0.0;
-    let mut last_is_buffering: bool = false;
-    let mut last_is_seeking: bool = false;
-    let mut last_download_speed_bps: f64 = 0.0;
-    let mut notify_start: bool = false;
-    let mut width: i64 = 0;
-    let mut height: i64 = 0;
-    let mut last_emit_width: i64 = 0;
-    let mut last_emit_height: i64 = 0;
-    let mut last_media_title: Option<String> = None;
-    let mut last_hwdec_current: Option<String> = None;
-    let mut end_file_emitted_for_current_item: bool = false;
-    let mut ignore_next_cache_update_after_seek: bool = false;
-    let mut freeze_buffered_pos_until_cache_refresh: bool = false;
-    let mut pending_seek_cache_range_check: bool = false;
-    let mut seek_from_time_pos: f64 = 0.0;
-    let mut seek_from_buffered_pos: f64 = 0.0;
-    let mut last_seekable_ranges: Vec<(f64, f64)> = Vec::new();
-    let mut last_emitted_seekable_ranges: Vec<(f64, f64)> = Vec::new();
-    let mut completion = CompletionTracker::default();
-    let media_title_name = CString::new("media-title").expect("Property name contains null byte");
-    let hwdec_current_name =
-        CString::new("hwdec-current").expect("Property name contains null byte");
-
-    unsafe {
-        observe_property(
-            event_client,
-            TIME_POS_ID,
-            "time-pos",
-            mpv_format::MPV_FORMAT_DOUBLE,
-        );
-        observe_property(
-            event_client,
-            DURATION_ID,
-            "duration",
-            mpv_format::MPV_FORMAT_DOUBLE,
-        );
-        observe_property(event_client, PAUSE_ID, "pause", mpv_format::MPV_FORMAT_FLAG);
-        observe_property(
-            event_client,
-            WIDTH_ID,
-            "width",
-            mpv_format::MPV_FORMAT_INT64,
-        );
-        observe_property(
-            event_client,
-            HEIGHT_ID,
-            "height",
-            mpv_format::MPV_FORMAT_INT64,
-        );
-        observe_property(
-            event_client,
-            TRACK_ID,
-            "track-list",
-            mpv_format::MPV_FORMAT_NODE,
-        );
-        observe_property(
-            event_client,
-            VIDEO_BITRATE_ID,
-            "video-bitrate",
-            mpv_format::MPV_FORMAT_DOUBLE,
-        );
-        observe_property(
-            event_client,
-            MEDIA_TITLE_ID,
-            "media-title",
-            mpv_format::MPV_FORMAT_STRING,
-        );
-        observe_property(
-            event_client,
-            EOF_REACHED_ID,
-            "eof-reached",
-            mpv_format::MPV_FORMAT_FLAG,
-        );
-        observe_property(
-            event_client,
-            DEMUXER_CACHE_TIME_ID,
-            "demuxer-cache-time",
-            mpv_format::MPV_FORMAT_DOUBLE,
-        );
-        observe_property(
-            event_client,
-            DEMUXER_CACHE_STATE_ID,
-            "demuxer-cache-state",
-            mpv_format::MPV_FORMAT_NODE,
-        );
-        observe_property(
-            event_client,
-            PAUSED_FOR_CACHE_ID,
-            "paused-for-cache",
-            mpv_format::MPV_FORMAT_FLAG,
-        );
-        observe_property(event_client, SEEKING_ID, "seeking", mpv_format::MPV_FORMAT_FLAG);
-        observe_property(
-            event_client,
-            HWDEC_CURRENT_ID,
-            "hwdec-current",
-            mpv_format::MPV_FORMAT_STRING,
-        );
-        observe_property(
-            event_client,
-            CHAPTER_LIST_ID,
-            "chapter-list",
-            mpv_format::MPV_FORMAT_NODE,
-        );
-
-        // mpv's own warnings and errors (vo/decoder failures etc.) are otherwise invisible
-        let min_log_level = CString::new("warn").expect("Log level contains null byte");
-        mpv_request_log_messages(event_client, min_log_level.as_ptr());
-
-        debug!("MPV Event Loop: Started observing properties.");
-
-        loop {
-            if stop_flag.load(Ordering::Relaxed) {
-                break;
-            }
-            let event = mpv_wait_event(event_client, 0.1);
-            if event.is_null() {
-                continue;
-            }
-
-            match (*event).event_id {
-                mpv_event_id::MPV_EVENT_START_FILE => {
-                    #[cfg(debug_assertions)]
-                    debug!("MPV Event Loop: MPV_EVENT_START_FILE received.");
-                    end_file_emitted_for_current_item = false;
-                    completion.reset();
-                    eof_reached.store(false, Ordering::SeqCst);
-                    freeze_buffered_pos_until_cache_refresh = false;
-                    pending_seek_cache_range_check = false;
-                    last_seekable_ranges.clear();
-                    last_is_buffering = false;
-                    last_download_speed_bps = 0.0;
-                    if last_hwdec_current.take().is_some() {
-                        emit_event(&app_handle, "mpv-hwdec-current", "");
+    while !stop.load(Ordering::Relaxed) {
+        // SAFETY: the event and its data stay valid until the next call, and the id says what kind
+        // of data it is
+        unsafe {
+            let event = &*mpv_wait_event(client.0, WAIT_SECONDS);
+            match event.event_id {
+                MPV_EVENT_NONE => {}
+                MPV_EVENT_SHUTDOWN => break,
+                MPV_EVENT_START_FILE => playback.start_file(),
+                MPV_EVENT_FILE_LOADED => playback.open_file(),
+                MPV_EVENT_PLAYBACK_RESTART => playback.restart(),
+                MPV_EVENT_SEEK => playback.end_reported = false,
+                MPV_EVENT_END_FILE => {
+                    let reason = event.data.cast::<MpvEventEndFile>().as_ref().map_or(-1, |end| end.reason);
+                    playback.end_file(reason);
+                }
+                MPV_EVENT_PROPERTY_CHANGE => {
+                    if let Some(property) = event.data.cast::<MpvEventProperty>().as_ref() {
+                        playback.change_property(&read_text(property.name), read_property(property));
                     }
                 }
-                mpv_event_id::MPV_EVENT_FILE_LOADED => {
-                    #[cfg(debug_assertions)]
-                    info!("MPV Event Loop: MPV_EVENT_FILE_LOADED received.");
-                    notify_start = true;
-                    width = 0;
-                    height = 0;
-                    last_emit_width = 0;
-                    last_emit_height = 0;
-                    last_video_bitrate = 0.0;
-                    last_demuxer_cache_time = 0.0;
-                    last_buffered_pos = 0.0;
-                    end_file_emitted_for_current_item = false;
-                    ignore_next_cache_update_after_seek = false;
-                    freeze_buffered_pos_until_cache_refresh = false;
-                    pending_seek_cache_range_check = false;
-                    last_seekable_ranges.clear();
-                    last_is_buffering = false;
-                    last_download_speed_bps = 0.0;
-                    eof_reached.store(false, Ordering::SeqCst);
-                    is_playing.store(true, Ordering::Relaxed);
-                }
-                mpv_event_id::MPV_EVENT_PLAYBACK_RESTART => {
-                    #[cfg(debug_assertions)]
-                    debug!("MPV Event Loop: MPV_EVENT_PLAYBACK_RESTART received.");
-                    if notify_start {
-                        notify_start = false;
-                        emit_event(&app_handle, "file_loaded", ());
-                    }
-                    emit_event(&app_handle, "mpv-playback-restart", ());
-                    wake_lock_manager.update(true);
-                }
-                mpv_event_id::MPV_EVENT_SEEK => {
-                    #[cfg(debug_assertions)]
-                    debug!("MPV Event Loop: MPV_EVENT_SEEK received.");
-                    seek_from_time_pos = sanitize_non_negative_f64(last_time_pos);
-                    seek_from_buffered_pos =
-                        sanitize_non_negative_f64(last_buffered_pos).max(seek_from_time_pos);
-                    last_demuxer_cache_time = 0.0;
-                    ignore_next_cache_update_after_seek = true;
-                    freeze_buffered_pos_until_cache_refresh = true;
-                    pending_seek_cache_range_check = true;
-                    end_file_emitted_for_current_item = false;
-                    eof_reached.store(false, Ordering::SeqCst);
-                }
-                mpv_event_id::MPV_EVENT_SHUTDOWN => {
-                    wake_lock_manager.update(false);
-                    #[cfg(debug_assertions)]
-                    debug!("MPV Event Loop: MPV_EVENT_SHUTDOWN received. Exiting.");
-                    break;
-                }
-                mpv_event_id::MPV_EVENT_PROPERTY_CHANGE => {
-                    let prop_event = (*event).data as *mut MpvEventProperty;
-
-                    if !prop_event.is_null() {
-                        let value_ptr = (*prop_event).data;
-                        let mut should_emit_progress = true;
-
-                        match (*event).reply_usrdata {
-                            TIME_POS_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_DOUBLE
-                                    && !value_ptr.is_null()
-                                {
-                                    last_time_pos = *(value_ptr as *mut f64);
-                                    if completion.on_position(last_time_pos, last_duration) {
-                                        emit_event(&app_handle, "mpv-playback-completed", ());
-                                    }
-                                    if freeze_buffered_pos_until_cache_refresh {
-                                        let safe_time_pos =
-                                            sanitize_non_negative_f64(last_time_pos);
-                                        if pending_seek_cache_range_check {
-                                            let has_seekable_ranges =
-                                                !last_seekable_ranges.is_empty();
-                                            let seek_inside_old_buffer_range =
-                                                if has_seekable_ranges {
-                                                    is_time_in_ranges(
-                                                        safe_time_pos,
-                                                        &last_seekable_ranges,
-                                                    )
-                                                } else {
-                                                    safe_time_pos >= seek_from_time_pos
-                                                        && safe_time_pos <= seek_from_buffered_pos
-                                                };
-                                            if seek_inside_old_buffer_range {
-                                                last_buffered_pos =
-                                                    last_buffered_pos.max(safe_time_pos);
-                                            } else {
-                                                last_buffered_pos = safe_time_pos;
-                                            }
-                                            pending_seek_cache_range_check = false;
-                                        } else {
-                                            last_buffered_pos =
-                                                last_buffered_pos.max(safe_time_pos);
-                                        }
-                                    } else {
-                                        last_buffered_pos = compute_buffered_pos(
-                                            last_time_pos,
-                                            last_duration,
-                                            last_demuxer_cache_time,
-                                        );
-                                    }
-                                }
-                            }
-                            DURATION_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_DOUBLE
-                                    && !value_ptr.is_null()
-                                {
-                                    last_duration = *(value_ptr as *mut f64);
-                                    if !freeze_buffered_pos_until_cache_refresh {
-                                        last_buffered_pos = compute_buffered_pos(
-                                            last_time_pos,
-                                            last_duration,
-                                            last_demuxer_cache_time,
-                                        );
-                                    }
-                                }
-                            }
-                            PAUSE_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_FLAG
-                                    && !value_ptr.is_null()
-                                {
-                                    let is_paused_int = *(value_ptr as *mut c_int);
-                                    last_is_paused = is_paused_int != 0;
-                                    if last_is_paused {
-                                        is_playing.store(false, Ordering::Relaxed);
-                                        wake_lock_manager.update(false);
-                                    } else {
-                                        is_playing.store(true, Ordering::Relaxed);
-                                        wake_lock_manager.update(true);
-                                    }
-                                }
-                            }
-                            VIDEO_BITRATE_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_DOUBLE
-                                    && !value_ptr.is_null()
-                                {
-                                    let bitrate = *(value_ptr as *mut f64);
-                                    last_video_bitrate = if bitrate.is_finite() && bitrate > 0.0 {
-                                        bitrate
-                                    } else {
-                                        0.0
-                                    };
-                                }
-                            }
-                            MEDIA_TITLE_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_NONE {
-                                    if last_media_title.is_some() {
-                                        last_media_title = None;
-                                        emit_event(&app_handle, "mpv-media-title", "");
-                                    }
-                                } else {
-                                    let title_ptr = mpv_get_property_string(
-                                        event_client,
-                                        media_title_name.as_ptr(),
-                                    );
-                                    if !title_ptr.is_null() {
-                                        let c_str = CStr::from_ptr(title_ptr);
-                                        let title = c_str.to_string_lossy().into_owned();
-                                        if last_media_title.as_deref() != Some(title.as_str()) {
-                                            last_media_title = Some(title.clone());
-                                            emit_event(&app_handle, "mpv-media-title", title);
-                                        }
-                                        mpv_free(title_ptr as *mut c_void);
-                                    }
-                                }
-                            }
-                            HWDEC_CURRENT_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_NONE {
-                                    if last_hwdec_current.is_some() {
-                                        last_hwdec_current = None;
-                                        emit_event(&app_handle, "mpv-hwdec-current", "");
-                                    }
-                                } else {
-                                    let hwdec_ptr = mpv_get_property_string(
-                                        event_client,
-                                        hwdec_current_name.as_ptr(),
-                                    );
-                                    if !hwdec_ptr.is_null() {
-                                        let c_str = CStr::from_ptr(hwdec_ptr);
-                                        let hwdec = c_str.to_string_lossy().trim().to_string();
-                                        if last_hwdec_current.as_deref() != Some(hwdec.as_str()) {
-                                            last_hwdec_current = Some(hwdec.clone());
-                                            emit_event(&app_handle, "mpv-hwdec-current", hwdec);
-                                        }
-                                        mpv_free(hwdec_ptr as *mut c_void);
-                                    }
-                                }
-                            }
-                            EOF_REACHED_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_FLAG
-                                    && !value_ptr.is_null()
-                                {
-                                    let eof_reached_value = *(value_ptr as *mut c_int) != 0;
-                                    if eof_reached_value {
-                                        eof_reached.store(true, Ordering::SeqCst);
-                                        is_playing.store(false, Ordering::Relaxed);
-                                        last_is_paused = true;
-                                        if !end_file_emitted_for_current_item {
-                                            emit_end_file_and_progress(
-                                                &app_handle,
-                                                0,
-                                                &mut last_time_pos,
-                                                last_duration,
-                                                &mut last_buffered_pos,
-                                                &mut last_video_bitrate,
-                                                &mut completion,
-                                            );
-                                            end_file_emitted_for_current_item = true;
-                                            should_emit_progress = false;
-                                        }
-                                        wake_lock_manager.update(false);
-                                    } else {
-                                        eof_reached.store(false, Ordering::SeqCst);
-                                        end_file_emitted_for_current_item = false;
-                                    }
-                                }
-                            }
-                            DEMUXER_CACHE_TIME_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_DOUBLE
-                                    && !value_ptr.is_null()
-                                {
-                                    let cache_time = *(value_ptr as *mut f64);
-                                    let normalized_cache_time = if cache_time.is_finite() {
-                                        cache_time.max(0.0)
-                                    } else {
-                                        0.0
-                                    };
-
-                                    if ignore_next_cache_update_after_seek {
-                                        ignore_next_cache_update_after_seek = false;
-                                    } else {
-                                        last_demuxer_cache_time = normalized_cache_time;
-                                        last_buffered_pos = compute_buffered_pos(
-                                            last_time_pos,
-                                            last_duration,
-                                            last_demuxer_cache_time,
-                                        );
-                                        freeze_buffered_pos_until_cache_refresh = false;
-                                        pending_seek_cache_range_check = false;
-                                    }
-                                }
-                            }
-                            DEMUXER_CACHE_STATE_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_NODE
-                                    && !value_ptr.is_null()
-                                {
-                                    let node = value_ptr as *mut mpv_node;
-                                    let json_cache_state = parse_node(node);
-                                    last_seekable_ranges = parse_seekable_ranges(&json_cache_state);
-                                    last_download_speed_bps =
-                                        extract_download_speed_bps(&json_cache_state);
-                                    if !ranges_roughly_equal(
-                                        &last_seekable_ranges,
-                                        &last_emitted_seekable_ranges,
-                                    ) {
-                                        last_emitted_seekable_ranges =
-                                            last_seekable_ranges.clone();
-                                        emit_event(
-                                            &app_handle,
-                                            "mpv-seekable-ranges",
-                                            SeekableRangesPayload {
-                                                ranges: last_seekable_ranges
-                                                    .iter()
-                                                    .map(|(start, end)| SeekableRange {
-                                                        start: *start,
-                                                        end: *end,
-                                                    })
-                                                    .collect(),
-                                            },
-                                        );
-                                    }
-                                }
-                            }
-                            PAUSED_FOR_CACHE_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_FLAG
-                                    && !value_ptr.is_null()
-                                {
-                                    last_is_buffering = *(value_ptr as *mut c_int) != 0;
-                                }
-                            }
-                            SEEKING_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_FLAG
-                                    && !value_ptr.is_null()
-                                {
-                                    last_is_seeking = *(value_ptr as *mut c_int) != 0;
-                                }
-                            }
-                            WIDTH_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_INT64
-                                    && !value_ptr.is_null()
-                                {
-                                    width = *(value_ptr as *mut i64);
-                                }
-                                emit_resize_if_changed(
-                                    &app_handle,
-                                    width,
-                                    height,
-                                    &mut last_emit_width,
-                                    &mut last_emit_height,
-                                );
-                            }
-                            HEIGHT_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_INT64
-                                    && !value_ptr.is_null()
-                                {
-                                    height = *(value_ptr as *mut i64);
-                                }
-                                emit_resize_if_changed(
-                                    &app_handle,
-                                    width,
-                                    height,
-                                    &mut last_emit_width,
-                                    &mut last_emit_height,
-                                );
-                            }
-                            TRACK_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_NODE
-                                    && !value_ptr.is_null()
-                                {
-                                    let node = value_ptr as *mut mpv_node;
-                                    let json_track_list = parse_node(node);
-                                    let mut tracks = Vec::new();
-                                    if let Some(list) = json_track_list.as_array() {
-                                        for item in list {
-                                            let as_string = |key: &str| {
-                                                item.get(key)
-                                                    .and_then(|value| value.as_str())
-                                                    .map(ToString::to_string)
-                                            };
-                                            let as_i64 = |key: &str| {
-                                                item.get(key).and_then(|value| value.as_i64())
-                                            };
-                                            let as_f64 = |key: &str| {
-                                                item.get(key).and_then(|value| value.as_f64())
-                                            };
-                                            let as_bool = |key: &str| {
-                                                item.get(key).and_then(|value| value.as_bool())
-                                            };
-                                            tracks.push(MediaTrack {
-                                                id: item["id"].as_i64().unwrap_or(0),
-                                                track_type: item["type"]
-                                                    .as_str()
-                                                    .unwrap_or("")
-                                                    .to_string(),
-                                                title: item["title"]
-                                                    .as_str()
-                                                    .or(item["lang"].as_str())
-                                                    .unwrap_or("Unknown")
-                                                    .to_string(),
-                                                lang: item["lang"]
-                                                    .as_str()
-                                                    .unwrap_or("")
-                                                    .to_string(),
-                                                selected: item["selected"]
-                                                    .as_bool()
-                                                    .unwrap_or(false),
-                                                codec: as_string("codec"),
-                                                codec_desc: as_string("codec-desc"),
-                                                decoder_desc: as_string("decoder-desc"),
-                                                demux_w: as_i64("demux-w"),
-                                                demux_h: as_i64("demux-h"),
-                                                demux_fps: as_f64("demux-fps"),
-                                                demux_bitrate: as_i64("demux-bitrate"),
-                                                demux_samplerate: as_i64("demux-samplerate"),
-                                                demux_channels: as_string("demux-channels"),
-                                                fps: as_f64("fps"),
-                                                w: as_i64("w"),
-                                                h: as_i64("h"),
-                                                is_default: as_bool("default"),
-                                                forced: as_bool("forced"),
-                                                external: as_bool("external"),
-                                                external_filename: as_string("external-filename"),
-                                            });
-                                        }
-                                        if !tracks.is_empty() {
-                                            emit_event(
-                                                &app_handle,
-                                                "mpv-tracks-update",
-                                                TracksPayload { tracks },
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                            CHAPTER_LIST_ID => {
-                                if (*prop_event).format == mpv_format::MPV_FORMAT_NODE
-                                    && !value_ptr.is_null()
-                                {
-                                    let node = value_ptr as *mut mpv_node;
-                                    let mut json_chapters = parse_node(node);
-                                    let mut chapter_times = Vec::new();
-                                    if let Some(list) = json_chapters.as_array_mut() {
-                                        for chapter in list.iter_mut() {
-                                            let title = chapter["title"].as_str().unwrap_or("").to_string();
-                                            let time = chapter["time"].as_f64().unwrap_or(0.0);
-                                            if let Some(obj) = chapter.as_object_mut() {
-                                                obj.insert("is_ending".into(), is_ending_chapter(&title).into());
-                                                obj.insert("is_skippable".into(), is_skippable_chapter(&title).into());
-                                            }
-                                            chapter_times.push((time, title));
-                                        }
-                                    }
-                                    completion.set_chapters(chapter_times);
-                                    emit_event(&app_handle, "mpv-chapters-update", json_chapters);
-                                }
-                            }
-                            _ => {}
-                        }
-
-                        if should_emit_progress {
-                            emit_progress(
-                                &app_handle,
-                                last_time_pos,
-                                last_duration,
-                                last_buffered_pos,
-                                !last_is_paused,
-                                last_video_bitrate,
-                                last_is_buffering,
-                                last_download_speed_bps,
-                                last_is_seeking,
-                            );
-                        }
-                    }
-                }
-                mpv_event_id::MPV_EVENT_END_FILE => {
-                    is_playing.store(false, Ordering::Relaxed);
-                    last_is_buffering = false;
-                    last_is_seeking = false;
-                    last_download_speed_bps = 0.0;
-                    let reason = if !(*event).data.is_null() {
-                        let end_file = &*((*event).data as *const MpvEventEndFile);
-                        end_file.reason
-                    } else {
-                        -1
-                    };
-                    eof_reached.store(reason == 0, Ordering::SeqCst);
-                    if reason == 0 && end_file_emitted_for_current_item {
-                        // Skip duplicate EOF event that was already synthesized from eof-reached property
-                    } else {
-                        emit_end_file_and_progress(
-                            &app_handle,
-                            reason,
-                            &mut last_time_pos,
-                            last_duration,
-                            &mut last_buffered_pos,
-                            &mut last_video_bitrate,
-                            &mut completion,
-                        );
-                    }
-                    end_file_emitted_for_current_item = reason == 0;
-                    wake_lock_manager.update(false);
-                }
-                mpv_event_id::MPV_EVENT_LOG_MESSAGE => {
-                    let msg = (*event).data as *const MpvEventLogMessage;
-                    if !msg.is_null() {
-                        let read = |p: *const std::os::raw::c_char| {
-                            if p.is_null() {
-                                String::new()
-                            } else {
-                                CStr::from_ptr(p).to_string_lossy().into_owned()
-                            }
-                        };
-                        let prefix = read((*msg).prefix);
-                        let text = read((*msg).text);
-                        let text = text.trim_end();
-                        // mpv log levels: 10 fatal, 20 error, 30 warn
-                        if (*msg).log_level <= 20 {
-                            error!("[mpv/{}] {}", prefix, text);
-                        } else {
-                            warn!("[mpv/{}] {}", prefix, text);
-                        }
+                MPV_EVENT_LOG_MESSAGE => {
+                    if let Some(message) = event.data.cast::<MpvEventLogMessage>().as_ref() {
+                        log_message(message.log_level, &read_text(message.prefix), &read_text(message.text));
                     }
                 }
                 _ => {}
             }
         }
     }
+}
 
-    unsafe {
-        mpv_destroy(event_client);
+fn log_message(level: c_int, source: &str, text: &str) {
+    // mpv names the url it failed to open, which can hold an api key
+    let text: Vec<String> = text.split_whitespace().map(hide_secrets).collect();
+    let text = text.join(" ");
+    // smaller is worse
+    if level <= MPV_LOG_LEVEL_ERROR {
+        log::error!("[mpv/{source}] {text}");
+    } else {
+        log::warn!("[mpv/{source}] {text}");
     }
-    eof_reached.store(false, Ordering::SeqCst);
-    info!("MPV Event Loop: Thread exited cleanly.");
+}
+
+fn hide_secrets(word: &str) -> String {
+    match word.find("http") {
+        Some(start) if word.contains("://") => format!("{}{}", &word[..start], net::without_secrets(&word[start..])),
+        _ => word.to_string(),
+    }
+}
+
+/// gets the name of an event and what it carries.
+type SendEvent = Box<dyn Fn(&str, Value)>;
+
+/// what mpv said last.
+struct Playback {
+    send: SendEvent,
+    wake_lock: WakeLock,
+    completion: CompletionTracker,
+    time: f64,
+    duration: f64,
+    /// mpv only says when this changes and keeps it from one file to the next, so nothing else may
+    /// set it
+    paused: bool,
+    has_file: bool,
+    buffering: bool,
+    seeking: bool,
+    /// width and height
+    size: (i64, i64),
+    cached: Vec<TimeRange>,
+    /// opened, but its first picture isn't there yet
+    is_new_file: bool,
+    /// mpv holds the last picture at the end, and only says that the file ended once it is closed
+    end_reported: bool,
+}
+
+impl Playback {
+    fn new(send: impl Fn(&str, Value) + 'static) -> Self {
+        Self {
+            send: Box::new(send),
+            wake_lock: WakeLock::default(),
+            completion: CompletionTracker::default(),
+            time: 0.0,
+            duration: 0.0,
+            paused: false,
+            has_file: false,
+            buffering: false,
+            seeking: false,
+            size: (0, 0),
+            cached: Vec::new(),
+            is_new_file: false,
+            end_reported: false,
+        }
+    }
+
+    fn start_file(&mut self) {
+        self.completion.reset();
+        self.end_reported = false;
+        self.buffering = false;
+        self.size = (0, 0);
+    }
+
+    fn open_file(&mut self) {
+        self.has_file = true;
+        self.is_new_file = true;
+    }
+
+    fn restart(&mut self) {
+        if std::mem::take(&mut self.is_new_file) {
+            self.emit("file_loaded", ());
+            self.emit_progress();
+        }
+        self.wake_lock.set(self.is_playing());
+    }
+
+    fn is_playing(&self) -> bool {
+        self.has_file && !self.paused
+    }
+
+    fn change_property(&mut self, name: &str, value: Value) {
+        match name {
+            "time-pos" => {
+                let Some(time) = value.as_f64() else { return };
+                self.time = time;
+                if self.completion.on_position(time, self.duration) {
+                    self.emit("mpv-playback-completed", ());
+                }
+                self.emit_progress();
+            }
+            "duration" => {
+                let Some(duration) = value.as_f64() else { return };
+                self.duration = duration;
+                self.emit_progress();
+            }
+            "pause" => {
+                self.paused = value == true;
+                self.wake_lock.set(self.is_playing());
+                self.emit_progress();
+            }
+            "seeking" => {
+                self.seeking = value == true;
+                self.emit_progress();
+            }
+            "paused-for-cache" => {
+                self.buffering = value == true;
+                self.emit_progress();
+            }
+            "eof-reached" => {
+                let ended = value == true;
+                if ended && !self.end_reported {
+                    self.report_end(END_OF_FILE);
+                }
+                self.end_reported = ended;
+            }
+            "demuxer-cache-state" => self.change_cached(read_cached_ranges(&value)),
+            "track-list" => {
+                let tracks: Vec<Track> = value.as_array().into_iter().flatten().map(read_track).collect();
+                if !tracks.is_empty() {
+                    self.emit("mpv-tracks-update", tracks);
+                }
+            }
+            "chapter-list" => {
+                let chapters: Vec<Chapter> = value.as_array().into_iter().flatten().map(read_chapter).collect();
+                let starts = chapters.iter().map(|chapter| (chapter.time, chapter.title.clone())).collect();
+                self.completion.set_chapters(starts);
+                self.emit("mpv-chapters-update", chapters);
+            }
+            "width" => self.change_size((value.as_i64().unwrap_or(0), self.size.1)),
+            "height" => self.change_size((self.size.0, value.as_i64().unwrap_or(0))),
+            "hwdec-current" => match value.as_str() {
+                Some("no") => log::info!("decoding on the cpu"),
+                Some(decoder) => log::info!("decoding with {decoder}"),
+                None => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn change_size(&mut self, size: (i64, i64)) {
+        let is_known = size.0 > 0 && size.1 > 0;
+        if is_known && size != self.size {
+            self.emit("resize_window", size);
+        }
+        self.size = size;
+    }
+
+    fn change_cached(&mut self, cached: Vec<TimeRange>) {
+        // this grows many times a second, so only what can be seen is passed on
+        let is_close = |a: f64, b: f64| (a - b).abs() < 0.5;
+        let is_same = self.cached.len() == cached.len()
+            && self.cached.iter().zip(&cached).all(|(a, b)| is_close(a.start, b.start) && is_close(a.end, b.end));
+        if !is_same {
+            self.cached = cached;
+            self.emit("mpv-seekable-ranges", self.cached.clone());
+        }
+    }
+
+    fn end_file(&mut self, reason: c_int) {
+        self.has_file = false;
+        if reason != END_OF_FILE || !self.end_reported {
+            self.report_end(reason);
+        }
+        self.end_reported = reason == END_OF_FILE;
+    }
+
+    fn report_end(&mut self, reason: c_int) {
+        // otherwise the player was closed or got another file, which says nothing about whether this
+        // one was watched
+        let ended_by_itself = reason == END_OF_FILE || reason == END_BY_ERROR;
+        if ended_by_itself && self.completion.on_end(self.time, self.duration) {
+            self.emit("mpv-playback-completed", ());
+        }
+        let reason_name = match reason {
+            END_OF_FILE => "eof",
+            2 => "stop",
+            3 => "quit",
+            END_BY_ERROR => "error",
+            5 => "redirect",
+            _ => "unknown",
+        };
+        self.emit("mpv-end-file", reason_name);
+
+        self.time = if reason == END_OF_FILE { self.duration.max(self.time) } else { 0.0 };
+        self.buffering = false;
+        self.seeking = false;
+        self.wake_lock.set(false);
+        self.emit_progress();
+    }
+
+    fn emit_progress(&self) {
+        self.emit(
+            "mpv-progress-update",
+            Progress {
+                time_pos: self.time,
+                duration: self.duration,
+                is_playing: self.is_playing(),
+                is_buffering: self.buffering,
+                is_seeking: self.seeking,
+            },
+        );
+    }
+
+    fn emit(&self, event: &str, payload: impl Serialize) {
+        match serde_json::to_value(payload) {
+            Ok(payload) => (self.send)(event, payload),
+            Err(e) => log::error!("failed to emit {event}: {e}"),
+        }
+    }
+}
+
+fn read_cached_ranges(state: &Value) -> Vec<TimeRange> {
+    let ranges = state["seekable-ranges"].as_array().into_iter().flatten();
+    ranges
+        .filter_map(|range| Some(TimeRange { start: range["start"].as_f64()?.max(0.0), end: range["end"].as_f64()? }))
+        .filter(|range| range.start <= range.end)
+        .collect()
+}
+
+fn read_track(track: &Value) -> Track {
+    let text = |key: &str| track[key].as_str().map(String::from);
+    Track {
+        id: track["id"].as_i64().unwrap_or(0),
+        track_type: text("type").unwrap_or_default(),
+        title: text("title").unwrap_or_default(),
+        lang: text("lang").unwrap_or_default(),
+        selected: track["selected"] == true,
+        codec: text("codec"),
+        demux_channels: text("demux-channels"),
+        forced: track["forced"].as_bool(),
+        external: track["external"].as_bool(),
+        external_filename: text("external-filename"),
+    }
+}
+
+fn read_chapter(chapter: &Value) -> Chapter {
+    let title = chapter["title"].as_str().unwrap_or_default();
+    Chapter {
+        time: chapter["time"].as_f64().unwrap_or(0.0),
+        title: title.to_string(),
+        is_ending: is_ending_chapter(title),
+        is_skippable: is_skippable_chapter(title),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::handle::set_option;
+    use super::*;
+    use serde_json::json;
+    use std::sync::mpsc::{channel, Receiver};
+    use std::time::{Duration, Instant};
+
+    /// ten seconds of silence.
+    fn silent_wav() -> Vec<u8> {
+        const RATE: u32 = 8000;
+        let samples = vec![128; RATE as usize * 10];
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + samples.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        // pcm with one channel, 8 bits a sample
+        wav.extend([1u16, 1].map(u16::to_le_bytes).concat());
+        wav.extend([RATE, RATE].map(u32::to_le_bytes).concat());
+        wav.extend([1u16, 8].map(u16::to_le_bytes).concat());
+        wav.extend(b"data");
+        wav.extend((samples.len() as u32).to_le_bytes());
+        wav.extend(samples);
+        wav
+    }
+
+    fn command(mpv: *mut c_void, args: &[&str]) {
+        let args: Vec<CString> = args.iter().map(|arg| CString::new(*arg).unwrap()).collect();
+        let mut pointers: Vec<_> = args.iter().map(|arg| arg.as_ptr()).collect();
+        pointers.push(std::ptr::null());
+        assert!(unsafe { mpv_command(mpv, pointers.as_mut_ptr()) } >= 0, "{args:?} failed");
+    }
+
+    /// the last `is_playing` the page heard within half a second.
+    fn is_playing(events: &Receiver<(String, Value)>) -> Option<bool> {
+        let end = Instant::now() + Duration::from_millis(500);
+        let mut playing = None;
+        while let Ok((name, payload)) = events.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            if name == "mpv-progress-update" {
+                playing = payload["is_playing"].as_bool();
+            }
+        }
+        playing
+    }
+
+    #[test]
+    fn the_page_knows_whether_every_video_plays() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("silence.wav");
+        std::fs::write(&file, silent_wav()).unwrap();
+        let file = file.to_str().unwrap();
+
+        let mpv = unsafe { mpv_create() };
+        for (name, value) in [("vo", "null"), ("ao", "null"), ("keep-open", "yes"), ("idle", "yes")] {
+            set_option(mpv, name, value).unwrap();
+        }
+        assert!(unsafe { mpv_initialize(mpv) } >= 0);
+        let client = EventClient(unsafe { mpv_create_client(mpv, c"events".as_ptr()) });
+        let (send, events) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let should_stop = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let playback = Playback::new(move |event, payload| drop(send.send((event.to_string(), payload))));
+            run(client, playback, &should_stop);
+        });
+
+        for _ in 0..2 {
+            command(mpv, &["loadfile", file, "replace"]);
+            assert_eq!(is_playing(&events), Some(true), "after opening");
+            set_option(mpv, "pause", "yes").unwrap();
+            assert_eq!(is_playing(&events), Some(false), "after pausing");
+            set_option(mpv, "pause", "no").unwrap();
+            assert_eq!(is_playing(&events), Some(true), "after resuming");
+            command(mpv, &["stop"]);
+            assert_eq!(is_playing(&events), Some(false), "after stopping");
+        }
+        // straight from one video to the next, as with episodes
+        command(mpv, &["loadfile", file, "replace"]);
+        command(mpv, &["loadfile", file, "replace"]);
+        assert_eq!(is_playing(&events), Some(true), "after switching");
+        command(mpv, &["seek", "100", "absolute-percent"]);
+        assert_eq!(is_playing(&events), Some(false), "at the end");
+
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+        unsafe { mpv_destroy(mpv) };
+    }
+
+    #[test]
+    fn cached_ranges_are_read() {
+        let state = json!({ "seekable-ranges": [{ "start": -1.0, "end": 20.0 }, { "start": 30.0 }, { "start": 9.0, "end": 5.0 }] });
+        assert!(read_cached_ranges(&state) == [TimeRange { start: 0.0, end: 20.0 }]);
+        assert!(read_cached_ranges(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn logged_urls_lose_their_secrets() {
+        assert_eq!(hide_secrets("'https://example.com/a?token=secret'"), "'https://example.com/a");
+        assert_eq!(hide_secrets("http:"), "http:");
+        assert_eq!(hide_secrets("decoder"), "decoder");
+    }
 }

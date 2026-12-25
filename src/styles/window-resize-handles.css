@@ -1,0 +1,46 @@
+.resize-handle {
+  position: fixed;
+  z-index: 100000;
+  width: 8px;
+  height: 8px;
+}
+
+.resize-handle:is(.north, .south) {
+  left: 8px;
+  right: 8px;
+  width: auto;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.resize-handle:is(.east, .west) {
+  top: 8px;
+  bottom: 8px;
+  width: 5px;
+  height: auto;
+  cursor: ew-resize;
+}
+
+.resize-handle:is(.north, .northeast, .northwest) {
+  top: 0;
+}
+
+.resize-handle:is(.south, .southeast, .southwest) {
+  bottom: 0;
+}
+
+.resize-handle:is(.east, .northeast, .southeast) {
+  right: 0;
+}
+
+.resize-handle:is(.west, .northwest, .southwest) {
+  left: 0;
+}
+
+.resize-handle:is(.northeast, .southwest) {
+  cursor: nesw-resize;
+}
+
+.resize-handle:is(.northwest, .southeast) {
+  cursor: nwse-resize;
+}

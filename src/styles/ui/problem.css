@@ -1,0 +1,22 @@
+.ui-problem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: rgba(255, 92, 92, 0.11);
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.ui-problem > i {
+  font-size: 18px;
+  color: var(--bad);
+}
+
+.ui-problem span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

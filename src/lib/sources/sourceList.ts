@@ -1,0 +1,87 @@
+import type { Resolution, TorrentResult } from "../types/search";
+
+export type SortId = "best" | "seeds" | "newest" | "largest" | "smallest";
+export type ResolutionFilter = Resolution | "all";
+
+export interface SourceFilters {
+  resolution: ResolutionFilter;
+  hdrOnly: boolean;
+  subtitledOnly: boolean;
+  showLowQuality: boolean;
+}
+
+export interface SourceSection {
+  id: "exact" | "pack" | "unknown" | "mismatch";
+  title: string;
+  items: TorrentResult[];
+}
+
+export const SORT_OPTIONS: { id: SortId; label: string; icon: string }[] = [
+  { id: "best", label: "Best match", icon: "ri-sparkling-line" },
+  { id: "seeds", label: "Most seeders", icon: "ri-arrow-up-circle-line" },
+  { id: "newest", label: "Newest", icon: "ri-time-line" },
+  { id: "largest", label: "Largest", icon: "ri-hard-drive-3-line" },
+  { id: "smallest", label: "Smallest", icon: "ri-file-reduce-line" },
+];
+
+const RESOLUTIONS: Resolution[] = ["8K", "4K", "1440p", "1080p", "720p", "SD"];
+
+const SORTERS: Record<SortId, (a: TorrentResult, b: TorrentResult) => number> = {
+  best: (a, b) => b.relevance - a.relevance,
+  seeds: (a, b) => b.seeds - a.seeds || b.relevance - a.relevance,
+  newest: (a, b) => (b.uploaded ?? 0) - (a.uploaded ?? 0),
+  largest: (a, b) => b.size_bytes - a.size_bytes,
+  // an unknown size is not a small one
+  smallest: (a, b) => (a.size_bytes || Infinity) - (b.size_bytes || Infinity),
+};
+
+export function hasHdr(result: TorrentResult): boolean {
+  return (result.hdr?.length ?? 0) > 0;
+}
+
+export function hasEnglishSubtitles({ subtitles }: TorrentResult): boolean {
+  return subtitles === "english" || subtitles === "multi" || subtitles === "hardcoded";
+}
+
+export function isPack({ scope }: TorrentResult): boolean {
+  return scope === "season" || scope === "seasons" || scope === "complete" || scope === "episodes";
+}
+
+export function resolutionCounts(results: TorrentResult[]): { id: Resolution; count: number }[] {
+  return RESOLUTIONS.map((id) => ({ id, count: results.filter(({ resolution }) => resolution === id).length })).filter(
+    ({ count }) => count > 0,
+  );
+}
+
+export function filterAndSort(results: TorrentResult[], filters: SourceFilters, sort: SortId): TorrentResult[] {
+  return results
+    .filter(
+      (result) =>
+        (filters.showLowQuality || !result.low_quality) &&
+        (filters.resolution === "all" || result.resolution === filters.resolution) &&
+        (!filters.hdrOnly || hasHdr(result)) &&
+        (!filters.subtitledOnly || hasEnglishSubtitles(result)),
+    )
+    .sort(SORTERS[sort]);
+}
+
+/** groups sorted results by how well they fit, best group first. packs go first when several episodes are wanted */
+export function groupByMatch(results: TorrentResult[], isMovie: boolean, wantsSeveral: boolean): SourceSection[] {
+  const section = (id: SourceSection["id"], title: string): SourceSection => ({
+    id,
+    title,
+    items: results.filter((result) => (result.match_kind ?? "unknown") === id),
+  });
+  const matches = [section("pack", "Packs with this episode"), section("exact", isMovie ? "Movie" : "Single episodes")];
+  // the backend ranks packs against single copies, so the group with its favorite comes first
+  if (!wantsSeveral) matches.sort((a, b) => topRelevance(b) - topRelevance(a));
+  return [
+    ...matches,
+    section("unknown", "Other results"),
+    section("mismatch", isMovie ? "Probably not this movie" : "Other episodes and seasons"),
+  ].filter(({ items }) => items.length > 0);
+}
+
+function topRelevance({ items }: SourceSection): number {
+  return items.reduce((top, { relevance }) => Math.max(top, relevance), -Infinity);
+}

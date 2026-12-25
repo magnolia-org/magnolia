@@ -1,0 +1,127 @@
+/* the title bar grows downward: a sheet of the same color slides out from under it, and this clips
+   the part that is still behind the bar. the extra width leaves room for the shadow */
+.search-panel {
+  --sheet-overhang: 12px;
+  --shadow-room: 60px;
+  --curve: 16px;
+
+  position: absolute;
+  top: calc(50% + var(--titlebar-height) / 2);
+  left: calc(-1 * (var(--sheet-overhang) + var(--shadow-room)));
+  right: calc(-1 * (var(--sheet-overhang) + var(--shadow-room)));
+  height: calc(100vh - var(--titlebar-height));
+  padding: 0 var(--shadow-room);
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--bar-motion), visibility var(--bar-motion);
+}
+
+.search-bar.open .search-panel {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* the two curves that join the sheet to the bar */
+.search-panel::before,
+.search-panel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--shadow-room) - var(--curve));
+  width: var(--curve);
+  height: var(--curve);
+  background: radial-gradient(circle at 0 100%, transparent 15.5px, var(--surface-bar) 16px);
+}
+
+.search-panel::after {
+  left: auto;
+  right: calc(var(--shadow-room) - var(--curve));
+  background: radial-gradient(circle at 100% 100%, transparent 15.5px, var(--surface-bar) 16px);
+}
+
+.search-sheet {
+  padding: 4px 12px 12px;
+  border-radius: 0 0 22px 22px;
+  background: var(--surface-bar);
+  box-shadow: inset 0 -1px 0 var(--line), 0 20px 44px rgba(0, 0, 0, 0.5);
+  transform: translateY(calc(-100% - 60px));
+  transition: transform var(--bar-motion);
+}
+
+.search-bar.open .search-sheet {
+  transform: none;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-panel,
+  .search-sheet {
+    transition: none;
+  }
+}
+
+.search-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding-left: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.search-heading button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.search-heading button:hover {
+  background: var(--fill);
+}
+
+.search-list {
+  max-height: 424px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.search-list::-webkit-scrollbar {
+  display: none;
+}
+
+.search-list.fades {
+  -webkit-mask: linear-gradient(#000 calc(100% - 28px), transparent);
+  mask: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+
+.search-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 4px 6px 12px;
+}
+
+.search-message > div {
+  min-width: 0;
+}
+
+.search-message h3 {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.search-message p {
+  margin-top: 1px;
+  font-size: 13px;
+  color: var(--text-dim);
+}

@@ -17,34 +17,32 @@ tauri-build = { version = "2", features = [] }
 cc = "1"
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api"] }
-tauri-plugin-shell = "2"
+tauri = { version = "2.13", features = ["macos-private-api"] }
 tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+anyhow = "1"
 tokio = { version = "1", features = ["full"] }
-tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "tracing-log"] }
 log = "0.4"
+jiff = "1"
+semver = "1"
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3"
 
 magnolia-core = { path = "crates/magnolia-core" }
 
-reqwest = { version = "0.13", features = ["json", "blocking", "query"] }
-chrono = "0.4"
-fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs" }
-gag = "1.0"
+reqwest = { version = "0.13", features = ["json"] }
 
 # libmpv integration
 libc = "0.2"
-cfg-if = "1.0"
 keepawake = "0.6.0"
 raw-window-handle = "0.6"
 tauri-plugin-os = "2.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2.0"
-gtk = "0.18"
+webkit2gtk = "3.1"
+gtk = "0.19"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.1"
@@ -53,7 +51,13 @@ objc2-app-kit = { version = "0.3.1", features = [
     "NSGraphics", "NSButton",
 ] }
 objc2-foundation = { version = "0.3.1", features = ["NSString", "NSGeometry"] }
-objc2-quartz-core = "0.3.1"
+
+# the same version as tauri's, which hands out its window handle
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
+] }
 
 
 [features]
@@ -67,6 +71,3 @@ custom-protocol = ["tauri/custom-protocol"]
 # librqbit and port those changes over.
 [patch.crates-io]
 librqbit = { path = "vendor/librqbit" }
-
-[dev-dependencies]
-

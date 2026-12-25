@@ -1,0 +1,72 @@
+.title-page {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  overflow: hidden auto;
+  /* Scrollbar.svelte draws its own, so the artwork reaches the window edge */
+  scrollbar-width: none;
+  transition: opacity 0.3s ease, visibility 0s;
+}
+
+.title-page::-webkit-scrollbar {
+  display: none;
+}
+
+.title-scrollbar {
+  position: relative;
+  z-index: 9001;
+}
+
+/* the video plays behind the page, which keeps its place for when the video closes */
+.title-page.behind-video {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0s 0.3s;
+}
+
+.title-body {
+  position: relative;
+  z-index: 1;
+  padding: 36px 40px 56px;
+}
+
+.title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 49px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.title-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.title-tools .search-field {
+  width: 230px;
+}
+
+.title-row {
+  margin-top: 40px;
+}
+
+.title-row:first-of-type {
+  margin-top: 28px;
+}
+
+.title-row > h2 {
+  margin-bottom: 18px;
+}
+
+.title-notice {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 56px 0;
+  text-align: center;
+  color: var(--text-dim);
+}
+

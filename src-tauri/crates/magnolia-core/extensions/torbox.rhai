@@ -53,7 +53,7 @@ fn api() { "https://api.torbox.app/v1/api" }
 fn require_key(ctx) {
     let key = ctx.fields.api_key;
     if key == "" {
-        throw "TorBox API key is not set — add it in Extensions → TorBox.";
+        throw "TorBox API key is not set. Add it in the TorBox extension's settings.";
     }
     key
 }

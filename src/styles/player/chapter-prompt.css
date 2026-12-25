@@ -1,0 +1,102 @@
+.player-prompt {
+  position: absolute;
+  right: 24px;
+  bottom: 112px;
+  transition: translate 0.25s var(--ease-out);
+}
+
+/* moves down into the free space when the controls leave */
+.idle .player-prompt {
+  translate: 0 88px;
+}
+
+.mini .player-prompt {
+  right: 12px;
+  bottom: 68px;
+}
+
+.mini.idle .player-prompt {
+  translate: 0 56px;
+}
+
+.skip-countdown {
+  width: 20px;
+  height: 20px;
+  margin-right: -4px;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 2.5;
+  rotate: -90deg;
+}
+
+.skip-countdown circle:last-child {
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  animation: skip-countdown var(--duration) linear forwards;
+}
+
+@keyframes skip-countdown {
+  to {
+    stroke-dashoffset: 100;
+  }
+}
+
+.next-episode {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  width: 480px;
+  padding: 12px;
+  border-radius: 20px;
+  background: rgba(24, 24, 24, 0.97);
+  box-shadow: 0 0 0 1px var(--line), 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.next-episode-still {
+  overflow: hidden;
+  height: 112px;
+  border-radius: 12px;
+  background: var(--fill-soft);
+}
+
+.next-episode-still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.next-episode p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.next-episode h3 {
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 16px;
+  line-height: 1.35;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.next-episode-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.next-episode-actions .ui-button {
+  height: 36px;
+  padding: 0 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-prompt {
+    transition: none;
+  }
+}

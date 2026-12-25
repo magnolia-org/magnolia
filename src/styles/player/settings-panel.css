@@ -1,0 +1,75 @@
+.player-setting {
+  padding: 4px 12px 10px;
+}
+
+.player-setting p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.player-setting i {
+  font-size: 18px;
+  color: var(--text-dim);
+}
+
+.player-setting small {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.player-setting .segmented-control {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.player-setting .segmented-control button {
+  padding: 0;
+}
+
+.player-settings .ui-switch {
+  flex: none;
+}
+
+/* one line per setting, and the rest in pairs */
+.mini .player-settings {
+  padding: 0;
+}
+
+.mini .player-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 46px;
+  padding: 0 8px;
+}
+
+.mini .player-setting p {
+  gap: 8px;
+  font-size: 13px;
+}
+
+.mini .player-setting small,
+.mini .player-settings hr {
+  display: none;
+}
+
+.mini .player-setting .segmented-control {
+  width: 292px;
+}
+
+.mini .player-toggles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mini .player-toggles .menu-row {
+  min-height: 44px;
+  white-space: nowrap;
+}

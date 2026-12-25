@@ -1,0 +1,31 @@
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 32px;
+  background: var(--fill);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.filter-chip:hover {
+  background: var(--fill-hover);
+}
+
+.filter-chip.active {
+  background: #ebe8ec;
+  color: var(--ink);
+}
+
+.filter-chip i {
+  font-size: 15px;
+}
+
+.filter-chip small {
+  font-size: 12px;
+  opacity: 0.75;
+}

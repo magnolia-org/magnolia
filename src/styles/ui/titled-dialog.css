@@ -1,0 +1,64 @@
+/* only the body scrolls, and popups in the header may reach over it */
+.ui-dialog-panel:has(> .titled-dialog) {
+  overflow: visible;
+}
+
+.titled-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(836px, calc(100vh - 64px));
+}
+
+.titled-dialog.tall {
+  height: 836px;
+}
+
+.titled-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 20px 0 28px;
+}
+
+.titled-dialog-header > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.titled-dialog-header h2 {
+  line-height: 1.25;
+  color: #fff;
+}
+
+.titled-dialog-header p {
+  margin-top: 3px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.titled-dialog-body {
+  flex: 1;
+  min-height: 0;
+  margin-top: 16px;
+  padding: 2px 28px 28px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.titled-dialog-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 61px;
+  padding: 10px 20px 10px 28px;
+  border-top: 1px solid var(--line);
+}
+
+.titled-dialog-footer p {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text-dim);
+}

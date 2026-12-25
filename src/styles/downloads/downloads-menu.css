@@ -1,0 +1,134 @@
+.downloads-menu > .popover > .popover-popup {
+  max-height: none;
+  padding: 12px;
+  overflow: visible;
+  border-radius: 22px;
+  background: #131313;
+}
+
+.downloads-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding-left: 8px;
+}
+
+.downloads-menu h3 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+
+.downloads-menu ul {
+  max-height: min(420px, calc(100vh - 220px));
+  margin-top: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.downloads-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 12px;
+  border-radius: 14px;
+}
+
+.downloads-menu-row:hover {
+  background: var(--fill-soft);
+}
+
+.downloads-menu-open {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0 8px 8px;
+}
+
+.downloads-menu-open:focus-visible {
+  border-radius: 14px;
+  outline-offset: -2px;
+}
+
+.downloads-menu-art {
+  display: grid;
+  place-items: center;
+  height: 50px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #242424;
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.downloads-menu-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.downloads-menu-open strong {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+}
+
+.downloads-menu-open small {
+  display: block;
+  margin-top: 1px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.downloads-menu-row.failed .downloads-menu-open small {
+  color: var(--bad);
+}
+
+/* canceling is rare, so it stays out of the way until the row is used */
+.downloads-menu-row > .ui-button:not(:focus-visible) {
+  opacity: 0;
+}
+
+.downloads-menu-row:is(:hover, :focus-within) > .ui-button {
+  opacity: 1;
+}
+
+.downloads-menu-empty {
+  padding: 2px 8px 6px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.downloads-menu .setting-group {
+  margin-top: 10px;
+}
+
+/* goes around the arrow of the button */
+.downloads-menu > .popover > .progress-ring {
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 22px;
+  margin: auto;
+  -webkit-mask: radial-gradient(circle, transparent 8.5px, #000 9px);
+  mask: radial-gradient(circle, transparent 8.5px, #000 9px);
+  pointer-events: none;
+}
+
+.downloads-menu > .popover > .ui-button:has(+ .progress-ring) i {
+  font-size: 14px;
+}

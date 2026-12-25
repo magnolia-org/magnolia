@@ -60,6 +60,10 @@ impl<U: StorageFactory + Clone> StorageFactory for WriteThroughCacheStorageFacto
         })
     }
 
+    fn is_type_id(&self, type_id: std::any::TypeId) -> bool {
+        self.underlying.is_type_id(type_id)
+    }
+
     fn clone_box(&self) -> crate::storage::BoxStorageFactory {
         self.clone().boxed()
     }
@@ -115,19 +119,14 @@ pub struct WriteThroughCacheStorage<U> {
 }
 
 impl<U> WriteThroughCacheStorage<U> {
-    // magnolia: the piece and the offset inside it for a position in a file. upstream used
-    // `Lengths::compute_current_piece`, whose `piece_offset` is the piece index in
-    // librqbit-core 9.0.1 (abs / piece_len instead of abs % piece_len) and which rejects
-    // larger positions, so cached chunks landed in the wrong place and every hash failed.
+    // magnolia: the piece and the offset inside it for a position in a file
     fn locate(&self, file_id: usize, offset: u64) -> anyhow::Result<(ValidPieceIndex, usize)> {
         let file = self.file_infos.get(file_id).context("wrong file")?;
-        let abs = file.offset_in_torrent + offset;
-        let dpl = self.lengths.default_piece_length() as u64;
-        let id = self
+        let current = self
             .lengths
-            .validate_piece_index((abs / dpl).try_into()?)
+            .compute_current_piece(offset, file.offset_in_torrent)
             .context("wrong piece")?;
-        Ok((id, (abs % dpl) as usize))
+        Ok((current.id, current.piece_offset as usize))
     }
 }
 
@@ -217,5 +216,34 @@ impl<U: TorrentStorage> TorrentStorage for WriteThroughCacheStorage<U> {
         metadata: &TorrentMetadata,
     ) -> anyhow::Result<()> {
         self.underlying.init(shared, metadata)
+    }
+
+    fn on_piece_completed(&self, piece_index: ValidPieceIndex) -> anyhow::Result<()> {
+        self.underlying.on_piece_completed(piece_index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::test_util::{
+        NUM_PIECES, PIECE_LEN, Probe, assert_forwards_defaults, lengths,
+    };
+
+    #[test]
+    fn test_the_defaulted_methods_reach_the_underlying_storage() {
+        let storage = WriteThroughCacheStorage {
+            lru: RwLock::new(LruCache::new(NonZeroUsize::new(1).unwrap())),
+            lengths: lengths(),
+            file_infos: vec![crate::file_info::FileInfo {
+                relative_filename: "test.dat".into(),
+                offset_in_torrent: 0,
+                len: PIECE_LEN as u64 * NUM_PIECES as u64,
+                piece_range: 0..NUM_PIECES,
+                attrs: Default::default(),
+            }],
+            underlying: Probe::default(),
+        };
+        assert_forwards_defaults(&storage, &storage.underlying);
     }
 }

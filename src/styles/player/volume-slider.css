@@ -1,0 +1,71 @@
+.volume {
+  position: relative;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+}
+
+.volume .ui-button {
+  position: relative;
+}
+
+/* rises out of the speaker button, so the pointer never crosses a gap */
+.volume-slider {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 44px;
+  height: 180px;
+  border-radius: 14px;
+  background: var(--surface-menu);
+  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity 0.16s ease, transform 0.2s var(--ease-out), visibility 0s 0.2s;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.volume:is(:hover, .dragging, :has(:focus-visible)) .volume-slider {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.volume:is(:hover, .dragging, :has(:focus-visible)) .ui-button {
+  background: none;
+}
+
+.volume-slider:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.volume-slider span {
+  position: absolute;
+  left: 20px;
+  top: 18px;
+  bottom: 50px;
+  width: 4px;
+  border-radius: 4px;
+  background: linear-gradient(0deg, #fff calc(var(--level) * 100%), rgba(255, 255, 255, 0.28) 0);
+}
+
+.volume-slider span::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  bottom: calc(var(--level) * 100% - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .volume-slider {
+    transition: none;
+  }
+}

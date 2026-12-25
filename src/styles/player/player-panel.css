@@ -1,0 +1,99 @@
+/* one panel at a time, always in the same corner */
+.player-panel {
+  position: absolute;
+  right: 24px;
+  bottom: 112px;
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-width);
+  max-height: calc(100vh - var(--titlebar-height) - 124px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--surface-menu);
+  box-shadow: 0 0 0 1px var(--line), 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.player-panel > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 12px;
+}
+
+.player-panel > header h3 {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.player-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+.player-panel-list {
+  padding: 8px;
+}
+
+.player-panel .menu-row {
+  min-height: 44px;
+}
+
+.player-panel .menu-row[aria-current="true"] {
+  background: var(--fill);
+}
+
+.player-panel .menu-row time {
+  width: 44px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-dim);
+}
+
+.mini .player-panel {
+  inset: 0;
+  z-index: 3;
+  width: auto;
+  max-height: none;
+  border-radius: 0;
+  background: #141414;
+  box-shadow: none;
+}
+
+.mini .player-panel > header {
+  gap: 4px;
+  height: 44px;
+  padding: 0 8px;
+}
+
+.mini .player-panel > header h3 {
+  font-size: 14px;
+}
+
+.mini .player-panel-body {
+  padding: 0 12px 10px;
+}
+
+.mini .player-panel .menu-row {
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.mini .player-panel :is(.segmented-control, .stepper) {
+  height: 34px;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.mini .player-panel :is(.segmented-control, .stepper) button {
+  min-width: 28px;
+  border-radius: 7px;
+  font-size: 12px;
+}

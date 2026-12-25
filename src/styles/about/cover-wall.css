@@ -1,0 +1,54 @@
+/* a tilted wall of covers drifting behind the text. only transforms move, and the fade is a gradient on top */
+.cover-wall {
+  position: absolute;
+  top: -130px;
+  right: -84px;
+  display: flex;
+  gap: 10px;
+  transform: rotate(14deg);
+}
+
+.cover-wall > div {
+  height: max-content;
+  animation: cover-drift 64s linear infinite;
+}
+
+.cover-wall > div:nth-child(even) {
+  animation-direction: reverse;
+  animation-duration: 80s;
+}
+
+.cover-wall img {
+  display: block;
+  width: 84px;
+  height: 126px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.about-dialog::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(90deg, var(--surface-dialog) 40%, rgba(17, 17, 17, 0.2) 82%),
+    linear-gradient(0deg, rgba(17, 17, 17, 0.8), transparent 45%);
+}
+
+.about-dialog > :not(.cover-wall) {
+  z-index: 2;
+}
+
+@keyframes cover-drift {
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover-wall > div {
+    animation: none;
+  }
+}

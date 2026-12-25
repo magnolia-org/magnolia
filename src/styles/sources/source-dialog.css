@@ -1,0 +1,84 @@
+.source-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 28px 0;
+}
+
+.source-tools.filters {
+  padding-top: 10px;
+}
+
+.source-tools-gap {
+  flex: 1;
+}
+
+.source-content {
+  min-height: 100%;
+}
+
+.source-content,
+.source-tools {
+  transition: opacity 0.2s ease;
+}
+
+.source-content.waiting,
+.source-tools[inert] {
+  opacity: 0.4;
+}
+
+.source-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.source-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin: 8px 0 0 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.source-content > .source-section-heading:first-child,
+.source-results > .source-section-heading:first-child {
+  margin-top: 0;
+}
+
+.source-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 100px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.titled-dialog-footer .source-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.source-picked span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.source-picked i {
+  font-size: 18px;
+  animation: source-picked-spin 1s linear infinite;
+}
+
+@keyframes source-picked-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

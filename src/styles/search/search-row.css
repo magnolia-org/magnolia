@@ -1,0 +1,82 @@
+.search-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 66px;
+  padding: 0 14px 0 7px;
+  border-radius: 13px;
+  /* keeps the highlighted row clear of the fade at the end of the list */
+  scroll-margin-bottom: 28px;
+}
+
+/* the arrow keys and the pointer move the same single highlight */
+.search-row.highlighted {
+  background: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.search-row img,
+.search-row-no-poster {
+  width: 36px;
+  height: 52px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.search-row-no-poster {
+  display: grid;
+  place-items: center;
+}
+
+.search-row i {
+  font-size: 17px;
+  color: var(--text-dim);
+}
+
+.search-row .ui-score i {
+  font-size: inherit;
+  color: inherit;
+}
+
+.search-row-text {
+  display: grid;
+}
+
+.search-row-text strong {
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-row-text small {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.search-row-text.loading-text {
+  gap: 8px;
+}
+
+.search-row.recent {
+  grid-template-columns: 20px minmax(0, 1fr);
+  height: 44px;
+  padding: 0 12px;
+}
+
+.search-row.recent .search-row-text {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.search-row.recent strong {
+  font-size: 15px;
+  font-weight: 500;
+}
