@@ -84,6 +84,7 @@ unsafe extern "C" {
     pub fn mpv_command(ctx: *mut c_void, args: *const *const c_char) -> c_int;
     pub fn mpv_set_option_string(ctx: *mut c_void, name: *const c_char, value: *const c_char) -> c_int;
     pub fn mpv_get_property_string(ctx: *mut c_void, name: *const c_char) -> *mut c_char;
+    pub fn mpv_get_property(ctx: *mut c_void, name: *const c_char, format: c_int, data: *mut c_void) -> c_int;
     pub fn mpv_observe_property(ctx: *mut c_void, reply_userdata: u64, name: *const c_char, format: c_int) -> c_int;
     pub fn mpv_request_log_messages(ctx: *mut c_void, min_level: *const c_char) -> c_int;
     pub fn mpv_wait_event(ctx: *mut c_void, timeout: f64) -> *const MpvEvent;

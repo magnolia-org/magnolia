@@ -158,7 +158,19 @@ fn run(client: EventClient, mut playback: Playback, stop: &AtomicBool) {
                 _ => {}
             }
         }
+        // asked for here, since mpv can send its events before the property changes that go with them
+        if playback.has_picture && !is_buffering(&client) {
+            playback.show_file();
+        }
     }
+}
+
+fn is_buffering(client: &EventClient) -> bool {
+    let mut flag: c_int = 0;
+    let name = c"paused-for-cache".as_ptr();
+    // SAFETY: a flag is written as an int
+    let result = unsafe { mpv_get_property(client.0, name, MPV_FORMAT_FLAG, (&raw mut flag).cast()) };
+    result >= 0 && flag != 0
 }
 
 fn log_message(level: c_int, source: &str, text: &str) {
@@ -205,6 +217,8 @@ struct Playback {
     cached: Vec<TimeRange>,
     /// opened, but its first picture isn't there yet
     is_new_file: bool,
+    /// has its first picture, but the page isn't told until enough is loaded to keep playing
+    has_picture: bool,
     /// mpv holds the last picture at the end, and only says that the file ended once it is closed
     end_reported: bool,
 }
@@ -224,6 +238,7 @@ impl Playback {
             size: (0, 0),
             cached: Vec::new(),
             is_new_file: false,
+            has_picture: false,
             end_reported: false,
         }
     }
@@ -233,6 +248,7 @@ impl Playback {
         self.end_reported = false;
         self.buffering = false;
         self.size = (0, 0);
+        self.has_picture = false;
     }
 
     fn open_file(&mut self) {
@@ -242,10 +258,15 @@ impl Playback {
 
     fn restart(&mut self) {
         if std::mem::take(&mut self.is_new_file) {
-            self.emit("file_loaded", ());
-            self.emit_progress();
+            self.has_picture = true;
         }
         self.wake_lock.set(self.is_playing());
+    }
+
+    fn show_file(&mut self) {
+        self.has_picture = false;
+        self.emit("file_loaded", ());
+        self.emit_progress();
     }
 
     fn is_playing(&self) -> bool {
@@ -332,6 +353,7 @@ impl Playback {
 
     fn end_file(&mut self, reason: c_int) {
         self.has_file = false;
+        self.has_picture = false;
         if reason != END_OF_FILE || !self.end_reported {
             self.report_end(reason);
         }
@@ -419,9 +441,10 @@ fn read_chapter(chapter: &Value) -> Chapter {
 
 #[cfg(test)]
 mod tests {
-    use super::super::handle::set_option;
+    use super::super::handle::{set_option, OPTIONS};
     use super::*;
     use serde_json::json;
+    use std::io::{Read, Write};
     use std::sync::mpsc::{channel, Receiver};
     use std::time::{Duration, Instant};
 
@@ -503,6 +526,58 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         thread.join().unwrap();
         unsafe { mpv_destroy(mpv) };
+    }
+
+    #[test]
+    fn the_page_waits_until_enough_is_loaded() {
+        let wav = silent_wav();
+        // two of the ten seconds, then nothing until the test says so
+        let (first, rest) = wav.split_at(2 * 8000);
+        let (first, rest, size) = (first.to_vec(), rest.to_vec(), wav.len());
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/silence.wav", server.local_addr().unwrap());
+        let (send_rest, may_send_rest) = channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut player, _) = server.accept().unwrap();
+            let _ = player.read(&mut [0; 4096]);
+            write!(player, "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n").unwrap();
+            player.write_all(&first).unwrap();
+            may_send_rest.recv().unwrap();
+            player.write_all(&rest).unwrap();
+        });
+
+        let mpv = unsafe { mpv_create() };
+        let options = ["cache", "cache-pause-initial", "cache-pause-wait"];
+        for (name, value) in OPTIONS.iter().filter(|(name, _)| options.contains(name)) {
+            set_option(mpv, name, value).unwrap();
+        }
+        for (name, value) in [("vo", "null"), ("ao", "null"), ("idle", "yes")] {
+            set_option(mpv, name, value).unwrap();
+        }
+        assert!(unsafe { mpv_initialize(mpv) } >= 0);
+        let client = EventClient(unsafe { mpv_create_client(mpv, c"events".as_ptr()) });
+        let (send, events) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let should_stop = stop.clone();
+        let thread = std::thread::spawn(move || {
+            let playback = Playback::new(move |event, _| drop(send.send(event.to_string())));
+            run(client, playback, &should_stop);
+        });
+        let is_shown = |seconds| {
+            let end = Instant::now() + Duration::from_secs(seconds);
+            std::iter::from_fn(|| events.recv_timeout(end.saturating_duration_since(Instant::now())).ok())
+                .any(|event| event == "file_loaded")
+        };
+
+        command(mpv, &["loadfile", &url, "replace"]);
+        assert!(!is_shown(2), "shown with too little to play");
+        send_rest.send(()).unwrap();
+        assert!(is_shown(5), "never shown");
+
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+        unsafe { mpv_destroy(mpv) };
+        server.join().unwrap();
     }
 
     #[test]

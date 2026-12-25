@@ -8,7 +8,7 @@ use super::property::read_text;
 use super::surface::{NativeWindow, VideoSurface};
 
 /// how videos are played, wherever they are drawn.
-const OPTIONS: &[(&str, &str)] = &[
+pub(super) const OPTIONS: &[(&str, &str)] = &[
     ("osc", "no"),
     ("osd-level", "0"),
     ("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1"),
@@ -18,7 +18,10 @@ const OPTIONS: &[(&str, &str)] = &[
     ("demuxer-max-bytes", "256MiB"),
     ("demuxer-max-back-bytes", "64MiB"),
     ("demuxer-readahead-secs", "600"),
-    ("cache-pause-initial", "no"),
+    // a torrent arrives in whole pieces, so playing the first one right away would soon freeze
+    // until the next is there. this also holds for seeks to a part that isn't loaded yet
+    ("cache-pause-initial", "yes"),
+    ("cache-pause-wait", "5"),
     // closing the file at its end would leave a hole in the window
     ("keep-open", "yes"),
     // the page decides which subtitles are shown

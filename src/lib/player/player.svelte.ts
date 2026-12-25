@@ -2,6 +2,7 @@ import { settings } from "../stores/settingsStore.svelte";
 import { watchProgressStore } from "../stores/watchProgressStore";
 import type { PlayerRequest } from "../types/player";
 import { episodeKey, titleKey } from "../utils/episodeKeys";
+import { untrack } from "svelte";
 import { get } from "svelte/store";
 import { ChapterPrompts } from "./chapterPrompts.svelte";
 import { ControlsVisibility } from "./controlsVisibility.svelte";
@@ -65,6 +66,11 @@ export class Player {
     });
     $effect(() => {
       if (this.scalingMode) applyScaling(this.scalingMode, toScalingLevel(settings.values.video_scaling));
+    });
+    // the player still buffers for a moment after it opened the stream
+    $effect(() => {
+      const { stats } = this.stream;
+      if (stats) untrack(() => playback.reportBuffering(stats.peers, stats.download_speed));
     });
   }
 

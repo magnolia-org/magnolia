@@ -44,6 +44,11 @@ class PlaybackSession {
     if (this.loading) this.loading = { ...this.loading, ...changes };
   }
 
+  /** how the stream does while the player gathers enough of it to start */
+  reportBuffering(peers: number, speed: number) {
+    if (this.loading && this.loading.stage !== "error") this.update({ stage: "buffering", peers, speed });
+  }
+
   /** also covers a stream that dies while the video is already playing */
   fail(error: string) {
     const request = this.player;
