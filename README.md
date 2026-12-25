@@ -1,3 +1,5 @@
+> [!NOTE]
+> Upcoming redesign and feature update for Magnolia. Might not be stable on all platforms.
 <div align="center">
   <img src="src/media/magnolia.png" alt="Magnolia Logo" height="110"/>
   <p>
