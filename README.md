@@ -75,3 +75,7 @@ Magnolia is dual-licensed under MIT and GPL-3.0. If using components containing 
 ## Disclaimer
 
 Magnolia doesn't host any files or torrents. It is the user's responsibility to ensure they have the legal right to download and stream any content accessed through the application. Please adhere to your local copyright laws and regulations.
+
+Screenshots contain footage/assets from **Blender Open Movies**<br>
+(CC) Blender Foundation | Blender Studio, studio.blender.org<br>
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0) (or CC BY 3.0 / 2.5 for earlier films). Excerpts were trimmed/edited from the originals.
