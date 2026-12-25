@@ -1,0 +1,27 @@
+.tooltip {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 5px 10px;
+  /* shows up in high contrast mode, where shadows don't */
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--surface-menu) border-box;
+  box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  overflow: visible;
+}
+
+/* bridges the gap, so the pointer can move onto the tooltip without closing it */
+.tooltip::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+  z-index: -1;
+}

@@ -36,15 +36,34 @@
   color: var(--text-dim);
 }
 
+.titled-dialog-content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 16px;
+}
+
+/* its scrollbar floats in the padding, so nothing shrinks once there is enough to scroll */
 .titled-dialog-body {
   flex: 1;
   min-height: 0;
-  margin-top: 16px;
   padding: 2px 28px 28px;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: none;
+}
+
+.titled-dialog-body::-webkit-scrollbar {
+  display: none;
+}
+
+.titled-dialog-content > .scrollbar {
+  position: absolute;
+  right: 6px;
+  top: 2px;
+  bottom: 12px;
 }
 
 .titled-dialog-footer {

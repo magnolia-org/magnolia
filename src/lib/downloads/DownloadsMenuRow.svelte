@@ -21,7 +21,7 @@
     </span>
     <span>
       <strong>{name}</strong>
-      <small>{describeDownloads(group.unfinished)}</small>
+      <small>{describeDownloads(group)}</small>
     </span>
   </button>
   <Button
@@ -31,5 +31,5 @@
     label="Cancel {name}"
     onclick={() => downloads.remove(group.unfinished)}
   />
-  <DownloadControl items={group.unfinished} {name} />
+  <DownloadControl items={group.unfinished} all={group.all} {name} />
 </li>

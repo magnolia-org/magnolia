@@ -14,7 +14,11 @@
   const FADE_MS = 150;
 
   const running = $derived(downloads.running);
-  const groups = $derived(groupByTitle(downloads.unfinished));
+  const groups = $derived(groupByTitle(downloads.all).filter(({ unfinished }) => unfinished.length > 0));
+  /** finished episodes count too, or the ring would jump back whenever one is done */
+  const progressing = $derived(
+    groups.filter(({ unfinished }) => unfinished.some(({ state }) => state === "queued")).flatMap(({ all }) => all),
+  );
 
   function openAll() {
     downloads.menuOpen = false;
@@ -30,12 +34,12 @@
         <Button
           kind="bare"
           icon={running.length > 0 ? "ri-arrow-down-line" : "ri-download-2-line"}
-          label={running.length > 0 ? `Downloads, ${percent(running)}` : "Downloads"}
+          label={running.length > 0 ? `Downloads, ${percent(progressing)}` : "Downloads"}
           aria-haspopup="dialog"
           aria-expanded={open}
           onclick={toggle}
         />
-        {#if running.length > 0}<ProgressRing value={downloadedFraction(running)} />{/if}
+        {#if running.length > 0}<ProgressRing value={downloadedFraction(progressing)} />{/if}
       {/snippet}
       {#snippet children()}
         <header>

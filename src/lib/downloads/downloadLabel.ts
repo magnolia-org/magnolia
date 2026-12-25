@@ -1,6 +1,7 @@
 import type { Download } from "../types/downloads";
 import { formatSpeed, formatTimeLeft } from "../utils/format";
 import { episodeCode } from "../utils/media";
+import type { DownloadGroup } from "./downloadGroups";
 
 /** how much is there, from 0 to 1. all downloads count the same, since their sizes aren't known at first */
 export function downloadedFraction(items: (Download | undefined)[]): number {
@@ -15,10 +16,10 @@ export function percent(items: (Download | undefined)[]): string {
 }
 
 /** how the unfinished downloads of a title are doing. goes next to a ring that shows the percentage */
-export function describeDownloads(items: Download[]): string {
+export function describeDownloads({ unfinished: items, all }: DownloadGroup): string {
   const [first] = items;
   if (!first) return "";
-  const progress = describeProgress(items, false);
+  const progress = describeProgress(items, all, false);
   if (first.media_type === "movie") return progress;
   const name = items.length > 1 ? `${items.length} to go` : episodeCode(first.season, first.episode);
   return `${name}, ${lowerFirst(progress)}`;
@@ -29,18 +30,19 @@ export function hasFailed(items: Download[]): boolean {
   return items.some(({ state }) => state === "failed") && !items.some(({ state }) => state === "queued");
 }
 
-export function describeProgress(items: Download[], withPercent = true): string {
+/** percentages are of `all`, which can include finished ones */
+export function describeProgress(items: Download[], all = items, withPercent = true): string {
   const running = items.filter(({ state }) => state === "queued");
   if (running.length === 0) {
     const failed = items.find(({ state }) => state === "failed");
-    return failed ? describeError(failed.error ?? "") : `Paused at ${percent(items)}`;
+    return failed ? describeError(failed.error ?? "") : `Paused at ${percent(all)}`;
   }
   const active = running.filter((item) => item.active);
   if (active.length === 0) return "Waiting for its turn";
   const speed = active.reduce((sum, item) => sum + item.speed, 0);
-  if (speed > 0) return [withPercent ? percent(items) : "", formatSpeed(speed), timeLeft(running, speed)].filter(Boolean).join(", ");
+  if (speed > 0) return [withPercent ? percent(all) : "", formatSpeed(speed), timeLeft(running, speed)].filter(Boolean).join(", ");
   if (active.every(({ peers }) => peers === 0)) return "Looking for peers";
-  return active.some(({ size }) => size > 0) ? percent(items) : "Starting";
+  return active.some(({ size }) => size > 0) ? percent(all) : "Starting";
 }
 
 /** empty until all sizes are known */

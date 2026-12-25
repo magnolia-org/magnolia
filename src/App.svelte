@@ -18,6 +18,7 @@
   import TitleBar from "./lib/titlebar/TitleBar.svelte";
   import WindowResizeHandles from "./lib/titlebar/WindowResizeHandles.svelte";
   import Scrollbar from "./lib/ui/Scrollbar.svelte";
+  import Tooltip from "./lib/ui/Tooltip.svelte";
   import UpdateToast from "./lib/updates/UpdateToast.svelte";
   import { titleKey } from "./lib/utils/episodeKeys";
   import { isLinux, isMacOS } from "./lib/utils/platform";
@@ -109,6 +110,7 @@
   {/if}
 
   <UpdateToast />
+  <Tooltip />
 
   {#if isLinux}
     <WindowResizeHandles />

@@ -1,5 +1,6 @@
 import { mount } from "svelte";
 import "remixicon/fonts/remixicon.css";
+import "./styles/icons.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/fonts.css";

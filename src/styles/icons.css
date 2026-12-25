@@ -1,0 +1,15 @@
+/* remixicon's own font isn't centered at most sizes, see scripts/center_icon_font.py. icons that
+   are missing here still come from that one */
+@font-face {
+  font-family: "remixicon";
+  src: url("../media/remixicon-centered.woff2") format("woff2");
+  font-display: block;
+}
+
+[class^="ri-"],
+[class*=" ri-"] {
+  /* a taller line can put the icon half a pixel off the middle */
+  line-height: 1;
+  /* where the original font sits next to text */
+  vertical-align: -0.15em;
+}

@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import Button from "./Button.svelte";
   import Dialog from "./Dialog.svelte";
+  import Scrollbar from "./Scrollbar.svelte";
   import "../../styles/ui/titled-dialog.css";
 
   interface Props {
@@ -20,6 +21,8 @@
   }
 
   let { title, subtitle, width = "860px", tall = false, onclose, actions, tools, footer, children }: Props = $props();
+
+  let body = $state<HTMLElement>();
 </script>
 
 <Dialog label={title} {width} {onclose}>
@@ -33,7 +36,10 @@
       <Button kind="bare" icon="ri-close-line" label="Close" onclick={onclose} />
     </header>
     {@render tools?.()}
-    <div class="titled-dialog-body">{@render children()}</div>
+    <div class="titled-dialog-content">
+      <div class="titled-dialog-body" bind:this={body}>{@render children()}</div>
+      <Scrollbar scroller={body} />
+    </div>
     {#if footer}<footer class="titled-dialog-footer">{@render footer()}</footer>{/if}
   </div>
 </Dialog>

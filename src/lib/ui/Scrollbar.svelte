@@ -29,10 +29,19 @@
     }
 
     const observer = new ResizeObserver(measure);
-    for (const target of [element, ...element.children]) observer.observe(target);
+    function observeAll() {
+      observer.disconnect();
+      for (const target of [element, ...element.children]) observer.observe(target);
+      // removing the last child changes no other size
+      measure();
+    }
+    observeAll();
+    const childObserver = new MutationObserver(observeAll);
+    childObserver.observe(element, { childList: true });
     element.addEventListener("scroll", measure, { passive: true });
     return () => {
       observer.disconnect();
+      childObserver.disconnect();
       element.removeEventListener("scroll", measure);
     };
   });

@@ -148,7 +148,8 @@ export class PlayerWindow {
     if (maximized) await this.#window.maximize();
   }
 
-  /** macos locks the shape while the window is dragged. elsewhere it is put right once a resize settles */
+  /** macos and windows lock the shape while the window is dragged. on linux, and after windows snaps it,
+   *  it is put right once a resize settles */
   async #keepShape() {
     await setMiniPlayerWindow(true, this.#aspect()).catch(logFailure);
     if (isMacOS) return;

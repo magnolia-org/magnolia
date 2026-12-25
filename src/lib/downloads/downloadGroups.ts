@@ -7,10 +7,15 @@ export interface DownloadGroup {
   key: string;
   media: MediaItem;
   mediaType: MediaType;
+  all: Download[];
   finished: Download[];
   unfinished: Download[];
   /** bytes of the finished ones */
   size: number;
+  /** bytes that are there, also of unfinished ones */
+  downloaded: number;
+  /** bytes of all of them, null until every size is known */
+  totalSize: number | null;
 }
 
 /** titles that still download come first, then the largest */
@@ -35,10 +40,17 @@ function createGroup(key: string, items: Download[]): DownloadGroup {
     key,
     media: { ...media, id: media_id, media_type },
     mediaType: media_type,
+    all: inOrder,
     finished,
     unfinished: inOrder.filter(({ state }) => state !== "done"),
-    size: finished.reduce((sum, { size }) => sum + size, 0),
+    size: sumSizes(finished),
+    downloaded: items.reduce((sum, { downloaded }) => sum + downloaded, 0),
+    totalSize: items.every(({ size }) => size > 0) ? sumSizes(items) : null,
   };
+}
+
+function sumSizes(items: Download[]): number {
+  return items.reduce((sum, { size }) => sum + size, 0);
 }
 
 const COLORS = ["#e2dfe4", "#8fb0f0", "#b59af0", "#5fcf9e"];

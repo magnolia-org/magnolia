@@ -53,3 +53,10 @@ export function formatBytes(bytes: number): string {
   }
   return `${bytes.toFixed(unit === 0 || bytes >= 100 ? 0 : 1)} ${units[unit]}`;
 }
+
+/** such as "1.7/7.4 GB", or "800 MB/7.4 GB" when the units differ */
+export function formatBytesOf(bytes: number, total: number): string {
+  const [amount, unit] = formatBytes(bytes).split(" ");
+  const whole = formatBytes(total);
+  return whole.endsWith(` ${unit}`) ? `${amount}/${whole}` : `${amount} ${unit}/${whole}`;
+}

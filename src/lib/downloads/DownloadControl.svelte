@@ -7,12 +7,14 @@
   interface Props {
     /** ones that aren't done yet */
     items: Download[];
+    /** what the ring shows the progress of, when finished ones count too */
+    all?: Download[];
     /** what it pauses, for its label */
     name: string;
     small?: boolean;
   }
 
-  let { items, name, small = false }: Props = $props();
+  let { items, all = items, name, small = false }: Props = $props();
 
   const running = $derived(items.filter(({ state }) => state === "queued"));
   const face = $derived.by(() => {
@@ -30,7 +32,7 @@
 <button
   type="button"
   class={["download-control", { small, running: running.length > 0 }]}
-  style:--downloaded="{downloadedFraction(items) * 100}%"
+  style:--downloaded="{downloadedFraction(all) * 100}%"
   title="{face.verb} {name}"
   aria-label="{face.verb} {name}"
   onclick={toggle}

@@ -17,6 +17,11 @@
   color: rgba(255, 255, 255, 0.86);
 }
 
+/* windows keeps the arrow over its window buttons */
+.window-controls:not(.round) button {
+  cursor: default;
+}
+
 .window-controls button:last-child {
   width: 50px;
   padding-right: 6px;

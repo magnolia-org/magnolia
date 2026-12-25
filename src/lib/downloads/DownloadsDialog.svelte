@@ -11,6 +11,7 @@
   import DownloadCard from "./DownloadCard.svelte";
   import { groupByTitle, storageColors } from "./downloadGroups";
   import { downloads } from "./downloadStore.svelte";
+  import StorageBar from "./StorageBar.svelte";
   import "../../styles/downloads/downloads-dialog.css";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -54,9 +55,7 @@
   {#if stored.length > 0}
     <div class="storage">
       <strong>{amount} <small>{unit}</small></strong>
-      <div class="storage-bar" aria-hidden="true">
-        {#each stored as { key, size } (key)}<i style:--share={size} style:--color={colors.get(key)}></i>{/each}
-      </div>
+      <StorageBar groups={stored} {colors} />
     </div>
   {/if}
   {#if groups.length > 0}

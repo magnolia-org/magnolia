@@ -9,9 +9,9 @@ use crate::platform::windows::Area;
 /// by the height, and tiling window managers leave it alone.
 #[tauri::command]
 pub fn set_mini_player_window(active: bool, aspect: Option<f64>, window: Window) -> Result<(), String> {
+    let aspect = aspect.filter(|aspect| active && aspect.is_finite() && *aspect > 0.0);
     #[cfg(target_os = "macos")]
     {
-        let aspect = aspect.filter(|aspect| active && aspect.is_finite() && *aspect > 0.0);
         crate::platform::macos::set_floating(&window, active, aspect).map_err(|e| e.to_string())
     }
     #[cfg(target_os = "linux")]
@@ -21,8 +21,7 @@ pub fn set_mini_player_window(active: bool, aspect: Option<f64>, window: Window)
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = (active, aspect, window);
-        Ok(())
+        crate::platform::windows::keep_aspect(&window, aspect).map_err(|e| e.to_string())
     }
 }
 
