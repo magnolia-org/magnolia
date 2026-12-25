@@ -12,7 +12,8 @@
 - Direct streaming of torrents
 - Search for media from multiple torrent providers directly in-app
 - Extension support for adding custom torrent providers, subtitle sources and debrid services
-- Video playback through mpv
+- Video playback via mpv
+- Download media to watch offline
 - Miniplayer
 - Support for embedded subtitles, audio sources and HDR/DV
 - Auto-skip intros, outros, eyecatches etc.
