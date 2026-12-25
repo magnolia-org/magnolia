@@ -1,10 +1,9 @@
-
 <div align="center">
   <img src="src/media/magnolia.png" alt="Magnolia Logo" height="110"/>
   <p>
   <h1>Magnolia</h1>
   <p><strong>A beautiful, fast, feature-rich torrent streaming client</strong></p>
-  <p><img height=800 alt="Magnolia's home page" src="https://github.com/user-attachments/assets/430bcd15-f9a0-4e8b-9827-cf91514afaca"/></p>
+  <p><img height=800 alt="Magnolia's home page" src="https://github.com/user-attachments/assets/38d8ef78-5001-4501-8c1d-1cb9df29c991"/></p>
 </div>
 
 ## Features
