@@ -3,6 +3,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      branch:
+        description: "Branch to bump and build (e.g. master)"
+        required: true
+        type: string
       version:
         description: "Version number (e.g. 1.3.0)"
         required: true
@@ -46,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/heads/${{ inputs.branch }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Update package.json
@@ -73,6 +78,8 @@ jobs:
 
       - name: Commit and push
         id: commit
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -81,7 +88,7 @@ jobs:
             echo "No version changes to commit"
           else
             git commit -m "chore: bump version to ${{ inputs.version }}"
-            git push
+            git push origin "HEAD:refs/heads/$BRANCH"
           fi
           echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
@@ -277,7 +284,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   draft-release:
     name: Draft Release
-    needs: [build-windows, build-macos, build-linux]
+    needs: [bump-version, build-windows, build-macos, build-linux]
     if: always() && !failure() && !cancelled()
     runs-on: ubuntu-24.04
     steps:
@@ -290,6 +297,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ inputs.version }}
+          target_commitish: ${{ needs.bump-version.outputs.commit-sha }}
           name: Magnolia v${{ inputs.version }}
           draft: true
           prerelease: ${{ inputs.prerelease == 'prerelease' }}
