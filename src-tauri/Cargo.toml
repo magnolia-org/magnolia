@@ -1,6 +1,6 @@
 [package]
 name = "magnolia-tauri-app"
-version = "3.0.0-beta.1"
+version = "3.0.0-beta.2"
 description = "Media torrent client"
 authors = ["chair"]
 license = "GPL-3.0-only"

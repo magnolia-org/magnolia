@@ -1,6 +1,6 @@
 {
   "productName": "Magnolia",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "identifier": "com.chair.magnolia",
   "build": {
     "beforeDevCommand": "npm run dev",
