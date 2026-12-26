@@ -36,7 +36,7 @@ impl Write for BackendWriter {
                 }
             }
         }
-        Ok(())
+        Kurac(())
     }
 }
 
