@@ -196,7 +196,7 @@ pub struct VideoRenderer {
 pub fn get_video_renderer(mpv: State<'_, SharedMpv>) -> Option<VideoRenderer> {
     use crate::mpv::gtk_video;
     let (renderer, gpu) = match gtk_video::backend() {
-        None => ("Native (Wayland)", None),
+        None => ("Vulkan", None),
         Some(gtk_video::Backend::Software) => ("Software", None),
         Some(gtk_video::Backend::OpenGl) => ("OpenGL", gtk_video::gl_renderer_name()),
     };

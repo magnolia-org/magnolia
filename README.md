@@ -52,7 +52,7 @@ cd magnolia
 # Install dependencies
 npm install
 
-# Install utils for soia
+# Download libmpv (built in https://github.com/magnolia-org/mpv)
 npm run setup:libs
 
 # Run dev server
@@ -65,7 +65,6 @@ npm run tauri:build
 ## Acknowledgments
 
 - [TMDB](https://www.themoviedb.org/)
-- [Soia](https://github.com/FengZeng/soia)
 - [rqbit](https://github.com/ikatson/rqbit)
 - [mpv](https://github.com/mpv-player/mpv)
 - [Tauri](https://tauri.app/)

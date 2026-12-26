@@ -11,7 +11,6 @@ const WAIT_SECONDS: f64 = 0.1;
 const OPTIONS: &[(&str, &str)] = &[
     ("vid", "no"),
     ("sid", "no"),
-    ("ytdl", "no"),
     // writes as fast as it can decode
     ("ao", "pcm"),
     ("ao-pcm-waveheader", "no"),

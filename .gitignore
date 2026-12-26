@@ -24,6 +24,8 @@ coverage
 
 # Tauri / Rust outputs
 /src-tauri/target
+# installed by npm run setup:libs
+/src-tauri/libs
 /target
 
 # Editor directories and files

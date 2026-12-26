@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "depends": ["libasound2 | libasound2t64", "libfontconfig1", "libpulse0"],
+        "files": {
+          "/usr/lib/magnolia/libmpv.so.2": "libs/mpv/libmpv.so.2",
+          "/usr/lib/magnolia/libvulkan.so.1": "libs/mpv/libvulkan.so.1"
+        }
+      }
+    }
+  }
+}

@@ -3,7 +3,9 @@
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use tauri::{WebviewWindow, WindowEvent};
+use tauri::WebviewWindow;
+#[cfg(not(target_os = "windows"))]
+use tauri::WindowEvent;
 
 #[cfg(target_os = "macos")]
 use super::surface::VideoSurface;
@@ -37,30 +39,23 @@ fn native_window(window: &WebviewWindow) -> Result<Option<NativeWindow>, String>
 
 #[cfg(target_os = "windows")]
 fn native_window(window: &WebviewWindow) -> Result<Option<NativeWindow>, String> {
-    use super::surface::EmbedMode;
     match window.window_handle().map_err(|e| e.to_string())?.as_raw() {
-        RawWindowHandle::Win32(handle) => Ok(Some(NativeWindow {
-            window: handle.hwnd.get() as *const _,
-            display: std::ptr::null(),
-            mode: EmbedMode::ChildWindow,
-        })),
+        RawWindowHandle::Win32(handle) => Ok(Some(NativeWindow { hwnd: handle.hwnd.get() })),
         other => Err(format!("mpv can't draw into {other:?}")),
     }
 }
 
-/// none under x11, where a gtk widget is used instead.
+/// none under x11 and without a gpu for vulkan, where a gtk widget is used instead.
 #[cfg(target_os = "linux")]
 fn native_window(window: &WebviewWindow) -> Result<Option<NativeWindow>, String> {
-    use super::surface::EmbedMode;
     use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
     let display = window.display_handle().map_err(|e| e.to_string())?.as_raw();
     match (window.window_handle().map_err(|e| e.to_string())?.as_raw(), display) {
         (RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_), _) => Ok(None),
-        (RawWindowHandle::Wayland(handle), RawDisplayHandle::Wayland(display)) => Ok(Some(NativeWindow {
-            window: handle.surface.as_ptr().cast_const(),
-            display: display.display.as_ptr().cast_const(),
-            mode: EmbedMode::RenderContext,
-        })),
+        (RawWindowHandle::Wayland(handle), RawDisplayHandle::Wayland(display)) => {
+            let target = NativeWindow { surface: handle.surface.as_ptr(), display: display.display.as_ptr() };
+            Ok(target.is_supported().then_some(target))
+        }
         (other, _) => Err(format!("mpv can't draw into {other:?}")),
     }
 }
@@ -82,17 +77,25 @@ fn follow_size(window: &WebviewWindow, _mpv: &SharedMpv) {
     });
 }
 
-#[cfg(not(target_os = "macos"))]
+/// mpv's window follows the size of its parent by itself.
+#[cfg(target_os = "windows")]
+fn follow_size(_window: &WebviewWindow, _mpv: &SharedMpv) {}
+
+#[cfg(target_os = "linux")]
 fn follow_size(window: &WebviewWindow, mpv: &SharedMpv) {
+    if let (Ok(size), Ok(scale), Ok(mpv)) = (window.inner_size(), window.scale_factor(), mpv.lock()) {
+        mpv.resize(size.width.max(1), size.height.max(1), scale);
+    }
     let mpv = mpv.clone();
+    let resized = window.clone();
     window.on_window_event(move |event| {
-        let size = match event {
-            WindowEvent::Resized(size) => size,
-            WindowEvent::ScaleFactorChanged { new_inner_size, .. } => new_inner_size,
+        let (size, scale) = match event {
+            WindowEvent::Resized(size) => (size, resized.scale_factor().unwrap_or(1.0)),
+            WindowEvent::ScaleFactorChanged { new_inner_size, scale_factor, .. } => (new_inner_size, *scale_factor),
             _ => return,
         };
         if let Ok(mpv) = mpv.lock() {
-            mpv.resize(size.width.max(1), size.height.max(1));
+            mpv.resize(size.width.max(1), size.height.max(1), scale);
         }
     });
 }

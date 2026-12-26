@@ -126,14 +126,13 @@ jobs:
         run: |
           "$env:GITHUB_WORKSPACE\node_modules\.bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Set up mpv runtime libraries
-        run: node scripts/setup_runtime_libs_windows.mjs
+      - name: Install the newest libmpv
+        run: npm run setup:libs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build (NSIS)
         run: node scripts/run_tauri.mjs build --bundles nsis
-
-      - name: Bundle runtime libraries (Windows)
-        run: node scripts/bundle_runtime_libs_windows.mjs --profile release
 
       - name: Upload NSIS installer
         uses: actions/upload-artifact@v4
@@ -174,19 +173,13 @@ jobs:
       - name: Add node_modules/.bin to PATH
         run: echo "${{ github.workspace }}/node_modules/.bin" >> $GITHUB_PATH
 
-      - name: Set up mpv runtime libraries
-        run: bash scripts/setup_runtime_libs_macos.sh
+      - name: Install the newest libmpv
+        run: npm run setup:libs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build (.app)
         run: node scripts/run_tauri.mjs build --bundles app --target aarch64-apple-darwin
-
-      - name: Bundle runtime libraries into .app (embed libsoia + dylibs)
-        run: |
-          bash scripts/bundle_runtime_libs_macos.sh \
-            src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Magnolia.app \
-            --skip-sign
 
       - name: Zip .app
         run: |
@@ -235,6 +228,8 @@ jobs:
             librsvg2-dev \
             patchelf \
             libssl-dev \
+            libasound2-dev \
+            libpulse0 \
             pkg-config
 
       - name: Install JS dependencies
@@ -243,8 +238,8 @@ jobs:
       - name: Add node_modules/.bin to PATH
         run: echo "${{ github.workspace }}/node_modules/.bin" >> $GITHUB_PATH
 
-      - name: Set up mpv runtime libraries
-        run: bash scripts/setup_runtime_libs_linux.sh
+      - name: Install the newest libmpv
+        run: npm run setup:libs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -261,16 +256,8 @@ jobs:
         if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Pre-build (sync + apply runtime libs)
-        run: |
-          node scripts/sync_runtime_libs.mjs --platform linux --check
-          node scripts/apply_runtime_libs.mjs --platform linux --mode bundle --profile release
-
       - name: Build (.deb)
         run: cargo tauri build --bundles deb
-
-      - name: Bundle runtime libraries (Linux)
-        run: node scripts/bundle_runtime_libs_linux.mjs --profile release
 
       - name: Upload .deb
         uses: actions/upload-artifact@v4

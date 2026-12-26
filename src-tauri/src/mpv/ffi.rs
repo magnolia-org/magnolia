@@ -83,12 +83,47 @@ unsafe extern "C" {
     pub fn mpv_error_string(error: c_int) -> *const c_char;
     pub fn mpv_command(ctx: *mut c_void, args: *const *const c_char) -> c_int;
     pub fn mpv_set_option_string(ctx: *mut c_void, name: *const c_char, value: *const c_char) -> c_int;
+    #[cfg(target_os = "linux")]
+    pub fn mpv_set_property_async(
+        ctx: *mut c_void,
+        reply_userdata: u64,
+        name: *const c_char,
+        format: c_int,
+        data: *mut c_void,
+    ) -> c_int;
     pub fn mpv_get_property_string(ctx: *mut c_void, name: *const c_char) -> *mut c_char;
     pub fn mpv_get_property(ctx: *mut c_void, name: *const c_char, format: c_int, data: *mut c_void) -> c_int;
     pub fn mpv_observe_property(ctx: *mut c_void, reply_userdata: u64, name: *const c_char, format: c_int) -> c_int;
     pub fn mpv_request_log_messages(ctx: *mut c_void, min_level: *const c_char) -> c_int;
     pub fn mpv_wait_event(ctx: *mut c_void, timeout: f64) -> *const MpvEvent;
     pub fn mpv_free(data: *mut c_void);
+}
+
+/// drawing into a vulkan surface of our own, see mpv/embed_vk.h of magnolia-org/mpv.
+#[cfg(unix)]
+pub mod embed {
+    #[cfg(target_os = "linux")]
+    use std::ffi::c_int;
+    use std::ffi::{c_char, c_void};
+
+    #[repr(C)]
+    pub struct MpvVkEmbed {
+        pub data: *mut c_void,
+        pub surface_extension: *const c_char,
+        pub create_surface: unsafe extern "C" fn(
+            data: *mut c_void,
+            instance: *mut c_void,
+            get_proc_addr: *mut c_void,
+            surface: *mut u64,
+        ) -> bool,
+        pub presented: Option<unsafe extern "C" fn(data: *mut c_void)>,
+    }
+
+    unsafe extern "C" {
+        pub fn mpv_vk_embed_set(embed: *const MpvVkEmbed);
+        #[cfg(target_os = "linux")]
+        pub fn mpv_vk_embed_resize(width: c_int, height: c_int);
+    }
 }
 
 /// rendering into our own widget, see mpv/render.h and mpv/render_gl.h.

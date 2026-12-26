@@ -9,7 +9,6 @@ use super::surface::{NativeWindow, VideoSurface};
 
 /// how videos are played, wherever they are drawn.
 pub(super) const OPTIONS: &[(&str, &str)] = &[
-    ("osc", "no"),
     ("osd-level", "0"),
     ("demuxer-lavf-o", "reconnect=1,reconnect_streamed=1"),
     // reading far ahead is what keeps the torrent downloading ahead of playback. what was already
@@ -44,12 +43,12 @@ const SUBTITLE_FONT_FILES: &[(&str, &[u8])] = &[
 ];
 
 pub struct MpvHandle {
-    // fields are dropped in this order, and everything here needs the context
+    // fields are dropped in this order. the events need the context, which draws into the surface
     event_loop: Option<EventLoop>,
-    /// none where mpv draws into a gtk widget
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
-    surface: Option<VideoSurface>,
     context: Context,
+    /// none where mpv draws into a gtk widget
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    surface: Option<VideoSurface>,
 }
 
 pub(super) struct Context(pub *mut c_void);
@@ -72,9 +71,11 @@ impl MpvHandle {
         unsafe {
             libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
         }
+        // moltenvk otherwise warns about every shader, only errors matter
         #[cfg(target_os = "macos")]
-        point_vulkan_at_bundled_driver();
-
+        if std::env::var_os("MVK_CONFIG_LOG_LEVEL").is_none() {
+            std::env::set_var("MVK_CONFIG_LOG_LEVEL", "1");
+        }
         let context = Context(unsafe { mpv_create() });
         if context.0.is_null() {
             return Err("mpv couldn't be created".to_string());
@@ -105,7 +106,7 @@ impl MpvHandle {
 
         check(unsafe { mpv_initialize(context.0) }).map_err(|e| format!("mpv couldn't start: {e}"))?;
         let surface = target.map(|target| VideoSurface::attach(context.0, &target)).transpose()?;
-        Ok(Self { event_loop: None, surface, context })
+        Ok(Self { event_loop: None, context, surface })
     }
 
     /// starts telling the page about everything that happens.
@@ -141,10 +142,10 @@ impl MpvHandle {
     }
 
     /// `width` and `height` are in physical pixels.
-    #[cfg(not(target_os = "macos"))]
-    pub fn resize(&self, width: u32, height: u32) {
+    #[cfg(target_os = "linux")]
+    pub fn resize(&self, width: u32, height: u32, scale: f64) {
         if let Some(surface) = &self.surface {
-            surface.resize(width, height);
+            surface.resize(width, height, scale);
         }
     }
 
@@ -181,9 +182,16 @@ pub(super) fn check(result: c_int) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn hardware_decoding(draws_into_widget: bool) -> String {
-    // the bundled ffmpeg crashed inside nvidia's decoders on some drivers, so only the one that is
-    // known to work is used
-    let default = if draws_into_widget { "nvdec-copy" } else { "no" };
+    // nvdec for nvidia, va-api for amd, intel and the open nvidia driver, and the cpu for what the
+    // gpu can't decode. trying nvdec without nvidia's driver logs errors for every video. frames
+    // have to be copied for the widget, as its opengl context can't take them over
+    let has_nvidia_driver = Path::new("/proc/driver/nvidia").exists();
+    let default = match (has_nvidia_driver, draws_into_widget) {
+        (true, false) => "auto-safe",
+        (true, true) => "auto-copy-safe",
+        (false, false) => "vaapi",
+        (false, true) => "vaapi-copy",
+    };
     std::env::var("MAGNOLIA_HWDEC").unwrap_or_else(|_| default.to_string())
 }
 
@@ -210,52 +218,12 @@ fn write_subtitle_fonts(data_dir: &Path) -> std::io::Result<String> {
     Ok(dir.to_string_lossy().into_owned())
 }
 
-/// the vulkan loader doesn't look for drivers inside the app by itself.
-#[cfg(target_os = "macos")]
-fn point_vulkan_at_bundled_driver() {
-    if std::env::var_os("VK_DRIVER_FILES").is_some() || std::env::var_os("VK_ICD_FILENAMES").is_some() {
-        return;
-    }
-    let Ok(executable) = std::env::current_exe() else { return };
-    if let Some(driver) = bundled_vulkan_driver(&executable) {
-        std::env::set_var("VK_DRIVER_FILES", &driver);
-        std::env::set_var("VK_ICD_FILENAMES", &driver);
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn bundled_vulkan_driver(executable: &Path) -> Option<std::path::PathBuf> {
-    let contents = executable.parent()?.parent()?;
-    let driver = contents.join("Resources/vulkan/icd.d/MoltenVK_icd.json");
-    driver.exists().then_some(driver)
-}
-
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 
+    // needs libmpv from npm run setup:libs
     #[test]
-    fn finds_the_vulkan_driver_next_to_the_executable() {
-        let app = tempfile::tempdir().unwrap();
-        let executable = app.path().join("Contents/MacOS/magnolia");
-        let driver = app.path().join("Contents/Resources/vulkan/icd.d/MoltenVK_icd.json");
-        for file in [&executable, &driver] {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-            std::fs::write(file, "").unwrap();
-        }
-
-        assert_eq!(bundled_vulkan_driver(&executable), Some(driver));
-    }
-
-    #[test]
-    fn has_no_vulkan_driver_outside_of_an_app() {
-        let folder = tempfile::tempdir().unwrap();
-        assert_eq!(bundled_vulkan_driver(&folder.path().join("target/debug/magnolia")), None);
-    }
-
-    // needs the libraries next to the app, see CLAUDE.md
-    #[test]
-    #[cfg(target_os = "macos")]
     fn the_bundled_mpv_filters_ads() {
         unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
         let context = Context(unsafe { mpv_create() });

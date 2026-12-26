@@ -1,125 +1,66 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+// installs the newest libmpv of magnolia-org/mpv into src-tauri/libs/mpv. usage: [linux|macos|windows|all]
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const filename = fileURLToPath(import.meta.url);
-const scriptDir = dirname(filename);
-const projectRoot = dirname(scriptDir);
-const shellScript = resolve(scriptDir, "setup_runtime_libs_macos.sh");
-const linuxShellScript = resolve(scriptDir, "setup_runtime_libs_linux.sh");
-const windowsScript = resolve(scriptDir, "setup_runtime_libs_windows.mjs");
-const rawArgs = process.argv.slice(2);
-const passthroughArgs = [];
+const target = resolve(dirname(dirname(fileURLToPath(import.meta.url))), "src-tauri/libs/mpv");
+const newestRelease = "https://api.github.com/repos/magnolia-org/mpv/releases/latest";
 
-let requestedPlatform;
-for (let i = 0; i < rawArgs.length; i += 1) {
-  const arg = rawArgs[i];
-  if (arg === "--platform") {
-    const next = rawArgs[i + 1];
-    if (!next) {
-      console.error("[ERROR] Missing value for --platform");
-      process.exit(1);
+const bundles = {
+  linux: { suffix: "-linux-x86_64.tar.gz", libraries: ["libmpv.so.2", "libvulkan.so.1"] },
+  macos: { suffix: "-macos-arm64.tar.gz", libraries: ["libmpv.2.dylib"] },
+  windows: { suffix: "-windows-x86_64.tar.gz", libraries: ["libmpv-2.dll", "mpv.lib"] },
+};
+
+async function download(url, headers = {}) {
+  const response = await fetch(url, { headers });
+  if (!response.ok) throw new Error(`${url} answered ${response.status} ${response.statusText}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+function findAsset(release, suffix) {
+  const asset = release.assets.find(({ name }) => name.endsWith(suffix));
+  if (!asset) throw new Error(`release ${release.tag_name} has no *${suffix}`);
+  return asset;
+}
+
+async function install(release, { suffix, libraries }) {
+  const { name, browser_download_url: url } = findAsset(release, suffix);
+  const checksum = findAsset(release, `${suffix}.sha256`).browser_download_url;
+  const [archive, published] = await Promise.all([download(url), download(checksum)]);
+  const expected = published.toString("utf8").trim().split(/\s+/)[0];
+  const actual = createHash("sha256").update(archive).digest("hex");
+  if (actual !== expected) throw new Error(`${name} has the checksum ${actual} instead of ${expected}`);
+
+  const folder = mkdtempSync(resolve(tmpdir(), "magnolia-mpv-"));
+  try {
+    writeFileSync(resolve(folder, name), archive);
+    // a relative path, since tar takes the colon of a windows path for a remote host
+    const { status } = spawnSync("tar", ["-xzf", name, "--strip-components=1"], { cwd: folder, stdio: "inherit" });
+    if (status !== 0) throw new Error(`${name} couldn't be extracted`);
+    mkdirSync(target, { recursive: true });
+    for (const library of libraries) {
+      // macos kills whatever loads a signed library that was overwritten
+      rmSync(resolve(target, library), { force: true });
+      copyFileSync(resolve(folder, library), resolve(target, library));
     }
-    requestedPlatform = next;
-    i += 1;
-    continue;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
-  passthroughArgs.push(arg);
+  console.log(`installed ${libraries.join(" and ")} of release ${release.tag_name}`);
 }
 
-function normalizePlatform(input) {
-  if (!input) return process.platform;
-  const value = input.toLowerCase();
-  if (value === "darwin" || value === "mac" || value === "macos" || value === "osx") {
-    return "darwin";
-  }
-  if (value === "win" || value === "windows" || value === "win32") {
-    return "win32";
-  }
-  if (value === "linux") {
-    return "linux";
-  }
-  if (value === "android") {
-    return "android";
-  }
-  return value;
-}
+const thisPlatform = { darwin: "macos", linux: "linux", win32: "windows" }[process.platform];
+const wanted = process.argv[2] ?? thisPlatform;
+const platforms = wanted === "all" ? Object.keys(bundles) : [wanted];
+const unknown = platforms.find((platform) => !bundles[platform]);
+if (unknown) throw new Error(`there is no libmpv for ${unknown}`);
 
-const platform = normalizePlatform(requestedPlatform);
-const isExplicitPlatformRequest = typeof requestedPlatform === "string" && requestedPlatform.length > 0;
-
-if (!["darwin", "linux", "win32", "android"].includes(platform)) {
-  console.error(`[ERROR] Unsupported platform: ${platform}`);
-  console.error("[ERROR] Supported values: darwin, linux, win32, android");
-  process.exit(1);
-}
-
-if (platform === "darwin") {
-  if (process.platform !== "darwin") {
-    console.error("[ERROR] macOS runtime setup requires a macOS host.");
-    process.exit(1);
-  }
-
-  if (!existsSync(shellScript)) {
-    console.error(`[ERROR] Missing script: ${shellScript}`);
-    process.exit(1);
-  }
-
-  const result = spawnSync("bash", [shellScript, ...passthroughArgs], {
-    cwd: projectRoot,
-    stdio: "inherit",
-    env: process.env,
-  });
-
-  process.exit(result.status ?? 1);
-}
-
-if (platform === "linux") {
-  if (process.platform !== "linux") {
-    console.error("[ERROR] Linux runtime setup requires a Linux host.");
-    process.exit(1);
-  }
-
-  if (!existsSync(linuxShellScript)) {
-    console.error(`[ERROR] Missing script: ${linuxShellScript}`);
-    process.exit(1);
-  }
-
-  const result = spawnSync("bash", [linuxShellScript, ...passthroughArgs], {
-    cwd: projectRoot,
-    stdio: "inherit",
-    env: process.env,
-  });
-
-  process.exit(result.status ?? 1);
-}
-
-if (platform === "win32") {
-  if (process.platform !== "win32") {
-    console.error("[ERROR] Windows runtime setup requires a Windows host.");
-    process.exit(1);
-  }
-
-  if (!existsSync(windowsScript)) {
-    console.error(`[ERROR] Missing script: ${windowsScript}`);
-    process.exit(1);
-  }
-
-  const result = spawnSync(process.execPath, [windowsScript, ...passthroughArgs], {
-    cwd: projectRoot,
-    stdio: "inherit",
-    env: process.env,
-  });
-
-  process.exit(result.status ?? 1);
-}
-
-if (!isExplicitPlatformRequest) {
-  console.log("[INFO] setup:libs skipped on android (not implemented yet).");
-  process.exit(0);
-}
-
-console.error("[ERROR] TODO: add scripts/setup_runtime_libs_android.mjs and dispatch here.");
-process.exit(1);
+// without a token github only answers a few requests per hour
+const token = process.env.GITHUB_TOKEN;
+const release = JSON.parse(await download(newestRelease, token ? { Authorization: `Bearer ${token}` } : {}));
+for (const platform of platforms) await install(release, bundles[platform]);

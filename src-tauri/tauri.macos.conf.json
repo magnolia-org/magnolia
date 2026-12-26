@@ -19,5 +19,10 @@
         "transparent": true
       }
     ]
+  },
+  "bundle": {
+    "macOS": {
+      "frameworks": ["libs/mpv/libmpv.2.dylib"]
+    }
   }
 }
