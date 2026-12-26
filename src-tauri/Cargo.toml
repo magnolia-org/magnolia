@@ -41,6 +41,8 @@ raw-window-handle = "0.6"
 tauri-plugin-os = "2.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# librqbit hashes with it. fedora no longer has the version ubuntu does, so it is built in
+openssl = { version = "0.10", features = ["vendored"] }
 webkit2gtk = "3.1"
 gtk = "0.19"
 ash = { version = "0.38", default-features = false, features = ["std"] }

@@ -1,7 +1,8 @@
 //! workarounds for gtk, webkitgtk and graphics drivers.
 
 use std::env;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::{c_char, c_void, CStr, OsString};
+use std::process::Command;
 use std::sync::Mutex;
 use tauri::Window;
 use webkit2gtk::glib::translate::ToGlibPtr;
@@ -25,6 +26,31 @@ fn set_default(name: &str) {
     if env::var_os(name).is_none() {
         env::set_var(name, "1");
     }
+}
+
+/// an appimage points its programs at the libraries it brings along. other programs would load them
+/// too and break, so they get the environment the appimage was started with.
+pub fn leave_appimage(command: &mut Command) {
+    let Ok(folder) = env::var("APPDIR") else { return };
+    for name in ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE"] {
+        command.env_remove(name);
+    }
+    for (name, value) in env::vars_os() {
+        match without_folder(&value.to_string_lossy(), &folder) {
+            Some(rest) if rest.is_empty() => command.env_remove(name),
+            Some(rest) => command.env(name, OsString::from(rest)),
+            None => continue,
+        };
+    }
+}
+
+/// a list of paths without those inside of `folder`, or none if there are none.
+fn without_folder(paths: &str, folder: &str) -> Option<String> {
+    if folder.is_empty() || !paths.contains(folder) {
+        return None;
+    }
+    let outside = paths.split(':').filter(|path| !path.is_empty() && !path.starts_with(folder));
+    Some(outside.collect::<Vec<_>>().join(":"))
 }
 
 /// mirrors gdk's choice: wayland wins whenever it can be reached, unless GDK_BACKEND puts x11 first.
@@ -115,5 +141,19 @@ pub fn mark_mini_player(window: &Window, active: bool) -> tauri::Result<()> {
         window.set_title(&title)
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn other_programs_get_no_paths_of_the_appimage() {
+        let folder = "/tmp/.mount_MagnolAb12";
+        let clean = |paths| without_folder(paths, folder);
+        assert_eq!(clean("/tmp/.mount_MagnolAb12/usr/lib/:/tmp/.mount_MagnolAb12/lib/:").as_deref(), Some(""));
+        assert_eq!(clean("/tmp/.mount_MagnolAb12/usr/bin/:/usr/bin:/bin").as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(clean("/usr/bin:/bin"), None);
     }
 }

@@ -112,6 +112,8 @@ fn launch(command: &mut Command) -> Result<(), String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    #[cfg(target_os = "linux")]
+    crate::platform::linux::leave_appimage(command);
     // our own output goes through a pipe that closes with the app, and would take the program along
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = command.spawn().map_err(|e| format!("failed to start the program: {e}"))?;

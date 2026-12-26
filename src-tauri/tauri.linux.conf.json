@@ -7,6 +7,19 @@
           "/usr/lib/magnolia/libmpv.so.2": "libs/mpv/libmpv.so.2",
           "/usr/lib/magnolia/libvulkan.so.1": "libs/mpv/libvulkan.so.1"
         }
+      },
+      "rpm": {
+        "depends": ["libasound.so.2()(64bit)", "libfontconfig.so.1()(64bit)", "libpulse.so.0()(64bit)"],
+        "files": {
+          "/usr/lib/magnolia/libmpv.so.2": "libs/mpv/libmpv.so.2",
+          "/usr/lib/magnolia/libvulkan.so.1": "libs/mpv/libvulkan.so.1"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/lib/libmpv.so.2": "libs/mpv/libmpv.so.2",
+          "/usr/lib/libvulkan.so.1": "libs/mpv/libvulkan.so.1"
+        }
       }
     }
   }

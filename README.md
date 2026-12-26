@@ -28,7 +28,7 @@
 
 ## Download
 ### Get the latest build [here](https://github.com/magnolia-org/magnolia/releases/latest)
-(Windows, MacOS (Apple Silicon) and Linux (.deb) support.)<br>
+(Windows, MacOS (Apple Silicon) and Linux (.deb, .rpm, .AppImage) support.)<br>
 You can also get it through the AUR if using Arch.
 ```bash
 yay -S magnolia-bin

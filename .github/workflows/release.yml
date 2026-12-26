@@ -30,7 +30,7 @@ on:
         default: true
         type: boolean
       build_linux:
-        description: "Build Linux (.deb)"
+        description: "Build Linux (.deb, .rpm, .AppImage)"
         required: false
         default: true
         type: boolean
@@ -194,13 +194,14 @@ jobs:
           if-no-files-found: error
 
   # ─────────────────────────────────────────────────────────────────────────────
-  # Linux - .deb
+  # Linux - .deb, .rpm and .AppImage
   # ─────────────────────────────────────────────────────────────────────────────
   build-linux:
-    name: Build (Linux .deb)
+    name: Build (Linux)
     needs: bump-version
     if: inputs.build_linux
-    runs-on: ubuntu-24.04
+    # the packages need at least the glibc of the system they are built on
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -218,6 +219,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: ubuntu-22.04
 
       - name: Install Tauri system dependencies
         run: |
@@ -243,27 +245,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Cache tauri-cli
-        id: cache-tauri-cli
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/tauri
-            ~/.cargo/bin/cargo-tauri
-          key: tauri-cli-v2-${{ runner.os }}
+      - name: Build (.deb, .rpm, .AppImage)
+        run: node scripts/run_tauri.mjs build --bundles deb,rpm,appimage
 
-      - name: Install tauri-cli
-        if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version "^2" --locked
-
-      - name: Build (.deb)
-        run: cargo tauri build --bundles deb
-
-      - name: Upload .deb
+      - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: magnolia-linux-deb
-          path: src-tauri/target/release/bundle/deb/*.deb
+          name: magnolia-linux
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
   # ─────────────────────────────────────────────────────────────────────────────
@@ -292,4 +284,6 @@ jobs:
           files: |
             artifacts/magnolia-windows-nsis/*.exe
             artifacts/magnolia-macos-zip/*.zip
-            artifacts/magnolia-linux-deb/*.deb
+            artifacts/magnolia-linux/*/*.deb
+            artifacts/magnolia-linux/*/*.rpm
+            artifacts/magnolia-linux/*/*.AppImage
