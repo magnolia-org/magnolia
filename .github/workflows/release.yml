@@ -181,6 +181,10 @@ jobs:
       - name: Build (.app)
         run: node scripts/run_tauri.mjs build --bundles app --target aarch64-apple-darwin
 
+      # macos calls a downloaded app damaged when its signature doesn't fit
+      - name: Check the signature
+        run: codesign --verify --deep --strict --verbose=2 src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Magnolia.app
+
       - name: Zip .app
         run: |
           cd src-tauri/target/aarch64-apple-darwin/release/bundle/macos

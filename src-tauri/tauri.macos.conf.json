@@ -22,7 +22,9 @@
   },
   "bundle": {
     "macOS": {
-      "frameworks": ["libs/mpv/libmpv.2.dylib"]
+      "frameworks": ["libs/mpv/libmpv.2.dylib"],
+      "signingIdentity": "-",
+      "hardenedRuntime": false
     }
   }
 }
