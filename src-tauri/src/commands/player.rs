@@ -51,6 +51,15 @@ async fn with_mpv(
     .map_err(|e| e.to_string())?
 }
 
+/// which tracks a video starts with. changing them right after it started would stop it until the
+/// next piece of a torrent arrives, since mpv has to read the video again.
+#[derive(Deserialize)]
+pub struct FirstTracks {
+    audio_language: Option<String>,
+    subtitle_track: Option<i64>,
+    subtitle_language: Option<String>,
+}
+
 /// plays from `resume_position`, in seconds.
 #[tauri::command]
 pub async fn play_video(
@@ -59,6 +68,7 @@ pub async fn play_video(
     sync: State<'_, SubtitleSync>,
     url: String,
     resume_position: Option<f64>,
+    tracks: FirstTracks,
 ) -> Result<(), String> {
     if !net::is_web_url(&url) {
         return Err("only http and https links can be played".to_string());
@@ -74,6 +84,11 @@ pub async fn play_video(
             _ => "none".to_string(),
         };
         mpv.set_option("start", &start)?;
+        let subtitle_track = tracks.subtitle_track.map_or("auto".to_string(), |id| id.to_string());
+        mpv.set_option("aid", "auto")?;
+        mpv.set_option("sid", &subtitle_track)?;
+        mpv.set_option("alang", &tracks.audio_language.unwrap_or_default())?;
+        mpv.set_option("slang", &tracks.subtitle_language.unwrap_or_default())?;
         mpv.command(&["loadfile", &url, "replace"])?;
         mpv.set_option("pause", "no")
     })

@@ -1,17 +1,21 @@
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
-  downloadSubtitle, findSubtitles, getPackSubtitle, getTrackPreference, listExtensions, saveTrackPreference,
+  downloadSubtitle, findSubtitles, getPackSubtitle, getSubtitlePick, getTrackPreference, listExtensions,
+  saveSubtitlePick, saveTrackPreference,
 } from "../api/backend";
 import { getEpisodeExternalIds, getMovieExternalIds, getTVExternalIds } from "../api/tmdb";
 import { settings } from "../stores/settingsStore.svelte";
-import type { OnlineSubtitle, TrackPreference } from "../types/backend";
-import type { MpvTrack } from "../types/mpv";
+import type { OnlineSubtitle, SubtitlePick, TrackPreference } from "../types/backend";
+import type { MpvTrack, SyncStatus } from "../types/mpv";
 import type { PlayerRequest } from "../types/player";
 import type { MediaType } from "../types/tmdb";
 import { findLanguage } from "../utils/languages";
-import { addSubtitleFile, selectTrack, setMpvOption, startSubtitleSync, stopSubtitleSync } from "./mpv";
 import {
-  audioChoices, fileName, groupByLanguage, isSameLanguage, onlineSubtitle, packSubtitle, trackSubtitle,
+  addSubtitleFile, selectTrack, setMpvOption, startSubtitleSync, stopSubtitleSync, type FirstTracks,
+} from "./mpv";
+import {
+  audioChoices, describePick, fileName, findPick, groupByLanguage, isSameLanguage, onlineSubtitle, packSubtitle,
+  trackSubtitle,
   type AudioChoice, type SubtitleChoice,
 } from "./trackChoices";
 import type { VideoState } from "./videoState.svelte";
@@ -31,6 +35,8 @@ export class TrackSelection {
   /** seconds the subtitles come later, or earlier when negative */
   offset = $state(0);
   finding = $state(false);
+  /** null unless subtitles from outside the video are being synced */
+  syncStatus = $state.raw<SyncStatus | null>(null);
 
   #video: VideoState;
   #request: PlayerRequest;
@@ -50,6 +56,10 @@ export class TrackSelection {
   #synced = false;
   #saveTimer: ReturnType<typeof setTimeout> | undefined;
   #ids: ReturnType<typeof findIds> | undefined;
+  /** what was picked in another episode of the show */
+  #pick: Promise<SubtitlePick | null>;
+  /** what was chosen for this torrent */
+  #saved: Promise<TrackPreference | null>;
 
   readonly audio = $derived.by(() => audioChoices(this.#video.tracks.filter(({ track_type }) => track_type === "audio")));
   readonly #subtitleTracks = $derived.by(() => this.#video.tracks.filter(({ track_type }) => track_type === "sub"));
@@ -72,6 +82,9 @@ export class TrackSelection {
   constructor(request: PlayerRequest, video: VideoState) {
     this.#request = request;
     this.#video = video;
+    const { mediaId, mediaType, magnetLink } = request;
+    this.#saved = magnetLink ? getTrackPreference(magnetLink).catch(() => null) : Promise.resolve(null);
+    this.#pick = mediaType === "tv" ? getSubtitlePick(mediaId).catch(() => null) : Promise.resolve(null);
   }
 
   /** looks for subtitles of this episode or movie, wherever they may be */
@@ -89,10 +102,23 @@ export class TrackSelection {
     this.finding = false;
   }
 
+  /** what `restore` will most likely pick, as changing tracks right after the start makes the video stop */
+  async firstTracks(): Promise<FirstTracks> {
+    const [saved, pick] = await Promise.all([this.#saved, this.#pick, settings.loaded]);
+    const subtitles = findLanguage(
+      pick?.language || localStorage.getItem(LAST_SUBTITLE_KEY) || settings.values.subtitle_language,
+    );
+    return {
+      audio_language: saved?.audio_language || localStorage.getItem(LAST_AUDIO_KEY),
+      subtitle_track: saved?.subtitle_track_id ?? null,
+      // those from outside the video are loaded later
+      subtitle_language: saved?.subtitle_language ? null : (subtitles?.code ?? null),
+    };
+  }
+
   /** picks what was used the last time, once mpv knows the tracks and the search is done */
   async restore(searchDone: Promise<void>) {
-    const { magnetLink } = this.#request;
-    const saved = magnetLink ? await getTrackPreference(magnetLink).catch(() => null) : null;
+    const saved = await this.#saved;
     this.#restoreAudio(saved);
     if (saved?.subtitle_offset) {
       this.#synced = saved.subtitle_synced;
@@ -103,6 +129,7 @@ export class TrackSelection {
       return;
     }
     await Promise.all([searchDone, settings.loaded]);
+    if (await this.#restorePick()) return;
     const language = findLanguage(
       saved?.subtitle_language || localStorage.getItem(LAST_SUBTITLE_KEY) || settings.values.subtitle_language,
     );
@@ -138,6 +165,10 @@ export class TrackSelection {
     const language = choice?.online && (choice.online.lang || choice.online.language);
     if (language) localStorage.setItem(LAST_SUBTITLE_KEY, language);
     this.#save(choice);
+    const { mediaId, mediaType } = this.#request;
+    if (mediaType !== "tv") return;
+    const pick = choice && describePick(choice, this.subtitles);
+    saveSubtitlePick(mediaId, pick).catch(logged("failed to save the subtitle pick"));
   }
 
   async loadSubtitleFile() {
@@ -147,14 +178,18 @@ export class TrackSelection {
     await addSubtitleFile(path).then(() => this.#sync()).catch(logged("failed to load the subtitle file"));
   }
 
-  /** the backend moved the subtitles, which it does again after the next start */
-  markSynced() {
-    this.#synced = true;
+  readSyncStatus(status: SyncStatus) {
+    this.syncStatus = status;
+    // the backend moves them again after the next start
+    if (status.state === "moved") this.#synced = true;
   }
 
   shiftOffset(seconds: number) {
     // moving them by hand and automatically would add up
-    if (!this.#synced) stopSubtitleSync();
+    if (!this.#synced) {
+      this.syncStatus = null;
+      stopSubtitleSync();
+    }
     // in tenths, or the steps add up to numbers such as 0.30000000000000004
     this.#applyOffset(Math.round((this.offset + seconds) * 10) / 10);
     clearTimeout(this.#saveTimer);
@@ -197,6 +232,16 @@ export class TrackSelection {
     await addSubtitleFile(path);
   }
 
+  /** loads what is like the subtitles picked in another episode. false when there is nothing */
+  async #restorePick(): Promise<boolean> {
+    const pick = await this.#pick;
+    const choice = pick && findPick(pick, this.subtitles, this.#online.map(onlineSubtitle));
+    if (!choice || this.#chosenByUser) return false;
+    // what is chosen has to be in the list
+    if (!choice.online?.is_suggested) this.#showsAll = true;
+    return this.#load(choice);
+  }
+
   #restoreAudio(saved: TrackPreference | null) {
     const tracks = this.audio.map(({ track }) => track);
     const savedTrack = tracks.find(({ id }) => id === saved?.audio_track_id);
@@ -211,6 +256,7 @@ export class TrackSelection {
   /** an offset found by hand already makes up for what a sync would */
   async #sync() {
     await settings.loaded;
+    this.syncStatus = null;
     if (settings.values.sync_subtitles && (this.offset === 0 || this.#synced)) await startSubtitleSync();
     else await stopSubtitleSync();
   }
@@ -235,15 +281,15 @@ export class TrackSelection {
 
   async #searchExtensions({ automatic }: { automatic: boolean }): Promise<OnlineSubtitle[]> {
     this.#ids ??= findIds(this.#target);
-    const [ids] = await Promise.all([this.#ids, settings.loaded]);
+    const [ids, pick] = await Promise.all([this.#ids, this.#pick, settings.loaded]);
     const { magnetLink, fileIndex } = this.#request;
     const torrent = magnetLink !== null && fileIndex !== null ? { magnetLink, fileIndex } : null;
-    return findSubtitles({ ...this.#target, ...ids, languages: this.#wantedLanguages(), torrent }, { automatic })
+    return findSubtitles({ ...this.#target, ...ids, languages: this.#wantedLanguages(pick), torrent }, { automatic })
       .catch(logged("failed to find subtitles"));
   }
 
-  #wantedLanguages(): string[] {
-    const wanted = [localStorage.getItem(LAST_SUBTITLE_KEY), settings.values.subtitle_language];
+  #wantedLanguages(pick: SubtitlePick | null): string[] {
+    const wanted = [pick?.language, localStorage.getItem(LAST_SUBTITLE_KEY), settings.values.subtitle_language];
     const codes = wanted.flatMap((language) => findLanguage(language)?.code ?? []);
     return codes.length ? [...new Set(codes)] : [FALLBACK_LANGUAGE];
   }

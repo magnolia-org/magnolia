@@ -1,4 +1,4 @@
-import type { OnlineSubtitle } from "../types/backend";
+import type { OnlineSubtitle, SubtitlePick } from "../types/backend";
 import type { MpvTrack } from "../types/mpv";
 import { findLanguage, type Language } from "../utils/languages";
 
@@ -107,9 +107,40 @@ export function onlineSubtitle(subtitle: OnlineSubtitle): SubtitleChoice {
   };
 }
 
-export function describeRating(rating: number, votes: number | null): string {
-  const voters = votes ? ` from ${votes} ${votes === 1 ? "vote" : "votes"}` : "";
-  return `Rated ${rating.toFixed(1)} out of 10${voters}`;
+/** what others made of subtitles, or empty */
+export function describePopularity({ rating, votes, downloads }: OnlineSubtitle): string {
+  const count = (amount: number, unit: string) => `${amount.toLocaleString("en-US")} ${unit}${amount === 1 ? "" : "s"}`;
+  const voters = votes ? ` from ${count(votes, "vote")}` : "";
+  return [
+    rating ? `Rated ${rating.toFixed(1)} out of 10${voters}` : "",
+    downloads ? count(downloads, "download") : "",
+  ].filter(Boolean).join(", ");
+}
+
+const shortNumber = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** 12939 -> "12.9K" */
+export function shortCount(amount: number): string {
+  return shortNumber.format(amount);
+}
+
+/** what to look for in other episodes after `choice` was picked from `choices` */
+export function describePick(choice: SubtitleChoice, choices: SubtitleChoice[]): SubtitlePick | null {
+  if (!choice.online || !choice.language) return null;
+  const pick = { language: choice.language.code, source: choice.online.source, kind: choice.kind, position: 0 };
+  return { ...pick, position: Math.max(0, likePick(pick, choices).findIndex(({ id }) => id === choice.id)) };
+}
+
+/** the choice in the place of an earlier pick, or the last one like it when there are fewer */
+export function findPick(pick: SubtitlePick, shown: SubtitleChoice[], all: SubtitleChoice[]): SubtitleChoice | null {
+  return likePick(pick, shown)[pick.position] ?? likePick(pick, all).slice(0, pick.position + 1).at(-1) ?? null;
+}
+
+/** those from the same site, of the same kind if there are any */
+function likePick({ language, source, kind }: SubtitlePick, choices: SubtitleChoice[]): SubtitleChoice[] {
+  const fromSource = choices.filter((choice) => choice.online?.source === source && choice.language?.code === language);
+  const sameKind = fromSource.filter((choice) => choice.kind === kind);
+  return sameKind.length ? sameKind : fromSource;
 }
 
 /** languages in alphabetical order. what has none comes first and stays on its own */

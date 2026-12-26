@@ -3,6 +3,7 @@
 
 use magnolia_core::subtitles::sync::{self, Line, Speech, Timing, SAMPLE_RATE};
 use magnolia_core::Core;
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,7 +25,11 @@ const MIN_LINES: usize = 20;
 /// moving subtitles by less than this can't be noticed.
 const MIN_CHANGE: f64 = 0.15;
 /// how often to look for more of a video that is still loading.
-const RETRY: Duration = Duration::from_secs(5);
+const RETRY: Duration = Duration::from_secs(3);
+/// how long nothing new was heard before the download is called too slow.
+const STALLED: Duration = Duration::from_secs(15);
+/// how far off, as a share of the video, a time guessed from a position in the file can be.
+const GUESS_ERROR: f64 = 0.02;
 
 /// a link is loaded a second time for its sound. after this many seconds, only samples are.
 const LINK_START: f64 = 480.0;
@@ -34,6 +39,20 @@ const SAMPLE_INTERVAL: f64 = 180.0;
 const SAMPLES_AHEAD: f64 = 600.0;
 /// a player with less than this many seconds left needs the connection for itself.
 const MIN_BUFFER: f64 = 20.0;
+
+/// how far the sync of the shown subtitles is, for the page.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum SyncStatus {
+    /// `is_waiting` when the download doesn't get any further
+    Listening { is_waiting: bool },
+    /// they fit as they are
+    InTime,
+    /// by about this many seconds, later when positive
+    Moved { seconds: f64 },
+    /// everything was heard, and they fit nowhere
+    Failed,
+}
 
 #[derive(Default)]
 pub struct SubtitleSync {
@@ -65,9 +84,9 @@ impl SubtitleSync {
             let player = Player { mpv: app.state::<SharedMpv>().inner().clone() };
             let Some(job) = Job::new(&core, player, stop) else { return };
             let speech = app.state::<SubtitleSync>().speech_of(&job.source);
-            job.run(&speech, || {
-                if let Err(e) = app.emit("subtitles-synced", ()) {
-                    log::warn!("failed to emit subtitles-synced: {e}");
+            job.run(&speech, |status| {
+                if let Err(e) = app.emit("subtitle-sync-status", status) {
+                    log::warn!("failed to emit subtitle-sync-status: {e}");
                 }
             });
         };
@@ -122,11 +141,13 @@ struct Job {
     /// as it was before it moved
     content: Vec<u8>,
     lines: Vec<Line>,
+    /// what can be read of the video by now, as shares of the file
+    downloaded: Box<dyn Fn() -> Vec<(f64, f64)>>,
 }
 
 impl Job {
     /// none when the subtitles that are shown can't be moved.
-    fn new(core: &Core, player: Player, stop: Arc<AtomicBool>) -> Option<Self> {
+    fn new(core: &Arc<Core>, player: Player, stop: Arc<AtomicBool>) -> Option<Self> {
         let path = player.ask(shown_file)?;
         if !core.subtitle_downloads.owns(&path) {
             return None;
@@ -139,7 +160,9 @@ impl Job {
         if lines.len() < MIN_LINES {
             return None;
         }
+        let (backend, video) = (core.clone(), url.clone());
         Some(Self {
+            downloaded: Box::new(move || backend.torrents.downloaded_shares(&video)),
             duration: player.number("duration").filter(|duration| *duration > 0.0)?,
             is_link: !core.torrents.serves(&url),
             source: Source { url: core.torrents.downloaded_url(&url), track },
@@ -152,24 +175,40 @@ impl Job {
         })
     }
 
-    fn run(&self, speech: &Mutex<Speech>, mut on_moved: impl FnMut()) {
+    fn run(&self, speech: &Mutex<Speech>, mut on_status: impl FnMut(SyncStatus)) {
         let started = Instant::now();
         let mut current = Timing::unchanged();
         let mut checked = 0.0;
+        let mut last_heard = (0.0, started);
+        let mut status = SyncStatus::Listening { is_waiting: false };
+        on_status(status);
         while !self.is_stopped() {
             let has_more = self.listen_on(speech);
             let heard = speech.lock().unwrap().clone();
-            let is_done = self.gap_after(&heard, 0.0).is_none();
+            // some sound can't be read however much is downloaded
+            let is_done = self.gap_after(&heard, 0.0).is_none() || (!has_more && self.is_downloaded());
+            if heard.heard() > last_heard.0 {
+                last_heard = (heard.heard(), Instant::now());
+            }
+            let before = status;
+            if let SyncStatus::Listening { is_waiting } = &mut status {
+                *is_waiting = !has_more && !is_done && !self.is_link && last_heard.1.elapsed() > STALLED;
+            }
             // comparing takes a while, so it waits until there is a lot more. parts can be a bit short
             let is_worth_it = heard.heard() >= checked * 1.25 + PART / 2.0;
-            if heard.heard() > checked && (is_worth_it || is_done || !has_more) {
+            if is_done || heard.heard() > checked && (is_worth_it || !has_more) {
                 checked = heard.heard();
-                let found = Timing::find(&self.lines, &heard);
+                let is_new = matches!(status, SyncStatus::Listening { .. });
+                let found = Timing::find(&self.lines, &heard)
+                    .or_else(|| is_new.then(|| Timing::find_nearby(&self.lines, &heard)).flatten());
                 let distance = found.as_ref().map(|timing| timing.distance(&current, &self.lines));
                 match found.zip(distance) {
                     None => log::info!("no sure place for the subtitles after {checked:.0}s of sound"),
                     Some((_, distance)) if distance < MIN_CHANGE => {
                         log::info!("the subtitles are in time after {checked:.0}s of sound");
+                        if matches!(status, SyncStatus::Listening { .. }) {
+                            status = SyncStatus::InTime;
+                        }
                     }
                     Some((timing, distance)) => {
                         if self.is_stopped() || !self.show(&timing) {
@@ -177,10 +216,16 @@ impl Job {
                         }
                         let time = started.elapsed();
                         log::info!("moved the subtitles by {distance:.1}s after {time:.1?} with {checked:.0}s of sound");
+                        status = SyncStatus::Moved { seconds: timing.typical_shift(&self.lines) };
                         current = timing;
-                        on_moved();
                     }
                 }
+                if is_done && matches!(status, SyncStatus::Listening { .. }) {
+                    status = SyncStatus::Failed;
+                }
+            }
+            if status != before && !self.is_stopped() {
+                on_status(status);
             }
             if is_done {
                 break;
@@ -198,7 +243,7 @@ impl Job {
         }
         let position = self.player.number("time-pos").unwrap_or(0.0);
         let parts = self.next_parts(&speech.lock().unwrap(), position);
-        parts.into_iter().any(|(start, end)| {
+        parts.into_iter().take_while(|_| !self.is_stopped()).any(|(start, end)| {
             let part = Part { url: &self.source.url, track: &self.source.track, start, end };
             let mut asked = Instant::now();
             let should_stop = || {
@@ -226,8 +271,9 @@ impl Job {
         if self.is_link && speech.heard() >= LINK_START {
             return self.next_sample(speech, position).into_iter().collect();
         }
-        let mut gaps: Vec<f64> = [position, 0.0].iter().filter_map(|from| self.gap_after(speech, *from)).collect();
-        gaps.dedup();
+        // a link that fails is slow, not incomplete
+        let downloaded = if self.is_link { Vec::new() } else { (self.downloaded)() };
+        let gaps = gaps(position, self.duration, &downloaded, |start| self.gap_after(speech, start));
         gaps.into_iter().map(|start| (start, (start + PART).min(self.duration))).collect()
     }
 
@@ -238,6 +284,10 @@ impl Job {
         // parts end a little early, so the middle says whether one was heard
         let is_new = |start: &f64| *start >= FIRST_SECOND && speech.first_gap(start + SAMPLE / 2.0, start + SAMPLE * 0.6).is_some();
         starts.find(is_new).map(|start| (start, start + SAMPLE))
+    }
+
+    fn is_downloaded(&self) -> bool {
+        !self.is_link && matches!((self.downloaded)()[..], [(start, end)] if start <= 0.0 && end >= 1.0)
     }
 
     fn gap_after(&self, speech: &Speech, start: f64) -> Option<f64> {
@@ -270,6 +320,27 @@ impl Job {
     }
 }
 
+/// where to go on listening. a piece that is missing right there shouldn't keep it from what is
+/// downloaded further on, so that comes next.
+fn gaps(position: f64, duration: f64, downloaded: &[(f64, f64)], gap_after: impl Fn(f64) -> Option<f64>) -> Vec<f64> {
+    let is_downloaded = |time: &f64| {
+        let share = time / duration;
+        downloaded.iter().any(|(start, end)| (start - GUESS_ERROR..end + GUESS_ERROR).contains(&share))
+    };
+    let steps = (duration / PART) as u32;
+    let later = (1..=steps).map(|step| position + f64::from(step) * PART).filter(|time| *time < duration);
+    let earlier = (1..=steps).map(|step| f64::from(step) * PART).filter(|time| *time < position);
+    let further = later.chain(earlier).filter_map(&gap_after).filter(is_downloaded);
+
+    let mut gaps: Vec<f64> = Vec::new();
+    for gap in [position, 0.0].into_iter().filter_map(&gap_after).chain(further) {
+        if !gaps.contains(&gap) {
+            gaps.push(gap);
+        }
+    }
+    gaps
+}
+
 /// the file of the subtitles that are shown, none for those inside the video.
 fn shown_file(mpv: &MpvHandle) -> Option<PathBuf> {
     mpv.property("current-tracks/sub/external-filename").map(PathBuf::from)
@@ -278,6 +349,15 @@ fn shown_file(mpv: &MpvHandle) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_piece_is_skipped() {
+        // everything up to 300 was heard, and what follows isn't there
+        let gap_after = |start: f64| Some(start.max(300.0));
+        let found = gaps(200.0, 1000.0, &[(0.0, 0.3), (0.5, 0.7)], gap_after);
+        assert_eq!(found, [300.0, 560.0, 680.0]);
+        assert!(gaps(200.0, 1000.0, &[(0.0, 1.0)], |_| None).is_empty());
+    }
 
     /// plays the video at the address in `SYNC_VIDEO` with the subtitles in `SYNC_SUBTITLES`, which
     /// have to fit it, and checks that they get back in time after being moved. `SYNC_ALONG` is
@@ -310,6 +390,7 @@ mod tests {
         let player = Player { mpv: Arc::new(Mutex::new(mpv)) };
         let stop = Arc::new(AtomicBool::new(false));
         let job = Job {
+            downloaded: Box::new(|| vec![(0.0, 1.0)]),
             duration: player.number("duration").unwrap(),
             is_link: along.is_none() && video.starts_with("http"),
             source: Source { url: along.unwrap_or(video), track: player.ask(|mpv| mpv.property("aid")).unwrap() },
@@ -324,7 +405,11 @@ mod tests {
         let started = Instant::now();
         let speech = Mutex::default();
         let mut share = 0.0;
-        job.run(&speech, || {
+        job.run(&speech, |status| {
+            eprintln!("{:.0?}: {status:?}", started.elapsed());
+            if !matches!(status, SyncStatus::Moved { .. }) {
+                return;
+            }
             let moved = sync::spoken_lines(&std::fs::read(&path).unwrap(), &extension);
             let in_time = moved.iter().filter(|line| right.iter().any(|right| (line.start - right.start).abs() < 0.25));
             share = in_time.count() as f64 / right.len() as f64;

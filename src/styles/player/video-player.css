@@ -37,6 +37,14 @@
 }
 
 /* only the edges get darker, so the picture stays as it is */
+.player-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* always a layer of its own. webkit loses parts of it in a large window when it fades in and out quickly */
+  will-change: opacity;
+}
+
 .player-shade::before,
 .player-shade::after {
   content: "";

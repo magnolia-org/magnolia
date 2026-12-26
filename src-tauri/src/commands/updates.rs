@@ -2,6 +2,7 @@
 
 use magnolia_core::net;
 use semver::Version;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -11,6 +12,8 @@ use tauri::{AppHandle, Emitter, State};
 use tempfile::TempDir;
 
 const LATEST_RELEASE: &str = "https://api.github.com/repos/magnolia-org/magnolia/releases/latest";
+/// newest first, previews included.
+const RECENT_RELEASES: &str = "https://api.github.com/repos/magnolia-org/magnolia/releases?per_page=30";
 const DOWNLOADS: &str = "https://github.com/magnolia-org/magnolia/releases/download/";
 /// far more than any installer needs.
 const MAX_INSTALLER_SIZE: usize = 1024 * net::MEGABYTE;
@@ -25,6 +28,12 @@ struct Release {
     tag_name: String,
     html_url: String,
     assets: Vec<Asset>,
+}
+
+impl Release {
+    fn version(&self) -> Result<Version, semver::Error> {
+        Version::parse(self.tag_name.trim_start_matches('v'))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -56,17 +65,20 @@ pub struct Updater {
 /// none when this is the newest version.
 #[tauri::command]
 pub async fn check_for_update(app: AppHandle, updater: State<'_, Updater>) -> Result<Option<AvailableUpdate>, String> {
-    let release: Release = client()?.get(LATEST_RELEASE).send().await
-        .and_then(|response| response.error_for_status())
-        .map_err(|e| e.to_string())?
-        .json().await
-        .map_err(|e| e.to_string())?;
+    let current = &app.package_info().version;
+    // github leaves previews out of the latest release, so only those who run one hear of the next
+    let release = if current.pre.is_empty() {
+        fetch::<Release>(LATEST_RELEASE).await?
+    } else {
+        let releases = fetch::<Vec<Release>>(RECENT_RELEASES).await?;
+        newest_release(releases).ok_or("there are no releases")?
+    };
 
-    let version = release.tag_name.trim_start_matches('v').to_string();
-    let newest = Version::parse(&version).map_err(|e| format!("release {version}: {e}"))?;
-    if newest <= app.package_info().version {
+    let newest = release.version().map_err(|e| format!("release {}: {e}", release.tag_name))?;
+    if newest <= *current {
         return Ok(None);
     }
+    let version = newest.to_string();
 
     let can_install = cfg!(not(target_os = "linux"));
     let installer = pick_installer(&release.assets, std::env::consts::OS, std::env::consts::ARCH);
@@ -104,6 +116,22 @@ pub async fn install_update(app: AppHandle, updater: State<'_, Updater>) -> Resu
 fn client() -> Result<reqwest::Client, String> {
     // github turns away clients without a name
     reqwest::Client::builder().user_agent("magnolia").https_only(true).build().map_err(|e| e.to_string())
+}
+
+async fn fetch<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+    client()?.get(url).send().await
+        .and_then(|response| response.error_for_status())
+        .map_err(|e| e.to_string())?
+        .json().await
+        .map_err(|e| e.to_string())
+}
+
+/// the highest version, whether it is a preview or not. tags that aren't versions are skipped.
+fn newest_release(releases: Vec<Release>) -> Option<Release> {
+    releases.into_iter()
+        .filter_map(|release| Some((release.version().ok()?, release)))
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, release)| release)
 }
 
 /// windows has an .exe, macos zipped apps named like "Magnolia_3.0.0_arm64-macos.zip".
@@ -223,6 +251,27 @@ mod tests {
         assert_eq!(pick("linux", "x86_64"), None);
     }
 
+    #[test]
+    fn previews_lead_to_the_newest_version() {
+        let newest = |tags: &[&str]| {
+            let releases = tags.iter().map(|tag| Release {
+                tag_name: tag.to_string(),
+                html_url: String::new(),
+                assets: Vec::new(),
+            });
+            newest_release(releases.collect()).map(|release| release.tag_name)
+        };
+        assert_eq!(newest(&["v2.9.1", "v3.0.0-beta.2", "v3.0.0-beta.10", "nightly"]).as_deref(), Some("v3.0.0-beta.10"));
+        assert_eq!(newest(&["v3.0.0-beta.2", "v3.0.0"]).as_deref(), Some("v3.0.0"));
+        assert_eq!(newest(&["nightly"]), None);
+    }
+
+    #[tokio::test]
+    #[ignore = "asks github"]
+    async fn recent_releases_can_be_read() {
+        assert!(newest_release(fetch(RECENT_RELEASES).await.unwrap()).is_some());
+    }
+
     #[tokio::test]
     async fn unchecked_downloads_are_refused() {
         let mut installer = asset("Magnolia.zip");
@@ -234,7 +283,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "downloads a release"]
     async fn a_release_passes_its_checksum() {
-        let release: Release = client().unwrap().get(LATEST_RELEASE).send().await.unwrap().json().await.unwrap();
+        let release: Release = fetch(LATEST_RELEASE).await.unwrap();
         let mut installer = pick_installer(&release.assets, "windows", "x86_64").unwrap().clone();
         assert!(download(&installer, |_| {}).await.unwrap().path().join(INSTALLER_NAME).is_file());
         installer.digest = Some(format!("sha256:{}", "0".repeat(64)));

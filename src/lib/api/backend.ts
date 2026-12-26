@@ -15,6 +15,7 @@ import type {
   SubtitleImport,
   TorrentFiles,
   TorrentSelections,
+  SubtitlePick,
   TrackPreference,
   VideoRenderer,
   WatchProgressEntry,
@@ -297,9 +298,9 @@ export function getStreamError(handleId: number) {
   return invoke<string | null>("get_stream_error", { handleId });
 }
 
-/** the downloaded parts of the file, each as [start, end] from 0 to 1 */
-export function getTorrentPieceRanges(handleId: number, fileIndex: number) {
-  return invoke<[number, number][]>("get_torrent_piece_ranges", { handleId, fileIndex });
+/** the parts of the video that are downloaded, by time, each as [start, end] from 0 to 1 */
+export function getPlayableRanges(handleId: number, fileIndex: number) {
+  return invoke<[number, number][]>("get_playable_ranges", { handleId, fileIndex });
 }
 
 export function getVideoRenderer() {
@@ -380,4 +381,13 @@ export function getTrackPreference(magnetLink: string) {
 
 export function saveTrackPreference(magnetLink: string, preference: TrackPreference) {
   return invoke<void>("save_track_preference", { magnetLink, preference });
+}
+
+export function getSubtitlePick(showId: number) {
+  return invoke<SubtitlePick | null>("get_subtitle_pick", { showId });
+}
+
+/** null forgets the last one */
+export function saveSubtitlePick(showId: number, pick: SubtitlePick | null) {
+  return invoke<void>("save_subtitle_pick", { showId, pick });
 }

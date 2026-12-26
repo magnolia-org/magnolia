@@ -38,14 +38,14 @@ pub fn get_stream_error(core: CoreState<'_>, handle_id: usize) -> Option<String>
     core.torrents.stream_error(handle_id)
 }
 
-/// the downloaded parts of the file, as fractions of it.
-#[tauri::command(async)]
-pub fn get_torrent_piece_ranges(
+/// the parts of the video that are downloaded, as fractions of its length.
+#[tauri::command]
+pub async fn get_playable_ranges(
     core: CoreState<'_>,
     handle_id: usize,
     file_index: usize,
 ) -> Result<Vec<(f64, f64)>, String> {
-    core.torrents.downloaded_ranges(handle_id, file_index).map_err(describe)
+    core.torrents.playable_ranges(handle_id, file_index).await.map_err(describe)
 }
 
 #[tauri::command]

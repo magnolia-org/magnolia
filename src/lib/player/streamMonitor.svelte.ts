@@ -1,4 +1,4 @@
-import { getStreamError, getStreamStats, getTorrentPieceRanges } from "../api/backend";
+import { getStreamError, getStreamStats, getPlayableRanges } from "../api/backend";
 import type { StreamStats } from "../types/backend";
 import type { Span } from "./seekBar";
 
@@ -17,7 +17,7 @@ export const SPEED_HISTORY = 120;
 export class StreamMonitor {
   stats = $state.raw<StreamStats | null>(null);
   samples = $state.raw<SpeedSample[]>([]);
-  /** parts of the file that are already downloaded */
+  /** parts of the video that are already downloaded, by time */
   downloaded = $state.raw<Span[]>([]);
   /** false for a debrid stream, which has nothing to follow */
   active = $state(false);
@@ -81,7 +81,7 @@ export class StreamMonitor {
     const [only, ...others] = this.downloaded;
     const complete = only && others.length === 0 && only.end - only.start >= 0.999;
     if (complete) return;
-    const ranges = await getTorrentPieceRanges(this.#handleId, this.#fileIndex).catch(() => null);
+    const ranges = await getPlayableRanges(this.#handleId, this.#fileIndex).catch(() => null);
     if (ranges) this.downloaded = ranges.map(([start, end]) => ({ start, end }));
   }
 }

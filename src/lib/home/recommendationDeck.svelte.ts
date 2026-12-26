@@ -23,6 +23,8 @@ class RecommendationDeck {
   direction: 1 | -1 = 1;
   #picks = $state.raw<Recommendation[]>([]);
   #index = $state(0);
+  /** where the steps so far lead to, ahead of `#index` while artwork loads */
+  #target = 0;
   #pool: Recommendation[] = [];
   #isPersonal = false;
   #seedKeys: string | null = null;
@@ -48,7 +50,7 @@ class RecommendationDeck {
   }
 
   step(by: 1 | -1) {
-    return this.#show(this.#index + by, by);
+    return this.#show(this.#target + by, by);
   }
 
   shuffle() {
@@ -79,11 +81,18 @@ class RecommendationDeck {
     const request = ++this.#request;
     const pick = this.#pickAt(index);
     if (!pick) return;
+    this.#target = this.#picks.indexOf(pick);
     const groundColor = await prepareArt(pick.item);
     if (request !== this.#request) return;
-    this.#index = this.#picks.indexOf(pick);
+    this.#index = this.#target;
     this.direction = direction;
-    this.shown = { ...pick, groundColor };
+    const isShown = this.shown?.key === pick.key && this.shown.reason === pick.reason;
+    if (!isShown) this.shown = { ...pick, groundColor };
+    // whichever way it goes next, the artwork is there
+    for (const by of [1, -1]) {
+      const neighbor = this.#pickAt(index + by);
+      if (neighbor) loadArt(neighbor.item);
+    }
   }
 
   #pickAt(index: number): Recommendation | undefined {
@@ -92,11 +101,34 @@ class RecommendationDeck {
   }
 }
 
+interface Art {
+  color: Promise<string | null>;
+  loaded: Promise<unknown>;
+}
+
+/** kept, so going through the deck quickly doesn't wait for the same artwork again */
+const artwork = new Map<string, Art>();
+
+function loadArt({ backdrop_path, poster_path }: MediaItem): Art {
+  const id = `${backdrop_path} ${poster_path}`;
+  const known = artwork.get(id);
+  if (known) return known;
+  const color = extractGroundColor(getCorsImageUrl(backdrop_path, "w300")!).catch(() => {
+    // try again the next time
+    artwork.delete(id);
+    return null;
+  });
+  const images = [getImageUrl(backdrop_path, "w1280"), getImageUrl(poster_path, "w500")].filter((url) => url !== null);
+  const art = { color, loaded: Promise.all([color, ...images.map(preloadImage)]) };
+  artwork.set(id, art);
+  return art;
+}
+
 /** loads the artwork ahead of showing it, and resolves to the color that goes with it */
-async function prepareArt({ backdrop_path }: MediaItem): Promise<string> {
-  const color = extractGroundColor(getCorsImageUrl(backdrop_path, "w300")!).catch(() => null);
+async function prepareArt(item: MediaItem): Promise<string> {
+  const { color, loaded } = loadArt(item);
   const timeout = new Promise<null>((resolve) => setTimeout(resolve, MAX_ART_WAIT_MS, null));
-  await Promise.race([Promise.all([color, preloadImage(getImageUrl(backdrop_path, "w1280")!)]), timeout]);
+  await Promise.race([loaded, timeout]);
   return (await Promise.race([color, timeout])) ?? DEFAULT_GROUND_COLOR;
 }
 

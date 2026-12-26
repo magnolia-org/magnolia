@@ -9,9 +9,11 @@ mod demand;
 pub(crate) mod downloads;
 mod metadata;
 mod prefetch;
+mod resume;
 mod server;
 mod session;
 mod status;
+mod time_index;
 
 use anyhow::{bail, Context, Result};
 use librqbit::api::TorrentIdOrHash;
@@ -29,7 +31,9 @@ use demand::{Demand, Warm};
 pub use downloads::{FileDownload, TorrentFile};
 use metadata::{MetadataStore, TorrentMetadata, METADATA_TIMEOUT};
 use prefetch::Prefetch;
+use resume::ResumePoint;
 use server::StreamServer;
+use time_index::TimeIndexes;
 pub use status::{StreamStats, StreamStatus};
 
 const TRACKER_INTERVAL: Duration = Duration::from_secs(5);
@@ -46,7 +50,33 @@ pub struct TorrentManager {
     demand: Mutex<Demand>,
     /// info hashes of downloads that are being looked up, or wait to be again
     starting: Mutex<HashSet<String>>,
-    resume_hints: Arc<FileTasks>,
+    resume_points: Arc<FileTasks>,
+    time_indexes: TimeIndexes,
+    /// held while folders are deleted, since a torrent opened by then could lose its files
+    deleting: tokio::sync::Mutex<()>,
+}
+
+/// a torrent that is being opened. it stays until it is claimed, or this is dropped.
+struct Opening<'a> {
+    manager: &'a TorrentManager,
+    info_hash: Option<String>,
+}
+
+impl Opening<'_> {
+    /// `claim` notes what the torrent is for, without a moment where nothing wants it.
+    fn finish(mut self, claim: impl FnOnce(&mut Demand)) {
+        let mut demand = self.manager.demand.lock().unwrap();
+        claim(&mut demand);
+        demand.stop_opening(self.info_hash.take());
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        if self.info_hash.is_some() {
+            self.manager.demand.lock().unwrap().stop_opening(self.info_hash.take());
+        }
+    }
 }
 
 struct KnownTorrent {
@@ -58,6 +88,7 @@ struct KnownTorrent {
 struct PreparedStream {
     session_id: usize,
     prefetch: Arc<Prefetch>,
+    resume_point: Option<Arc<ResumePoint>>,
 }
 
 impl TorrentManager {
@@ -66,16 +97,22 @@ impl TorrentManager {
         std::fs::create_dir_all(&download_dir)?;
 
         let session = session::start(&download_dir).await?;
-        let resume_hints = Arc::new(FileTasks::default());
+        Self::with_session(session, data_dir, download_dir).await
+    }
+
+    async fn with_session(session: Arc<Session>, data_dir: &Path, download_dir: PathBuf) -> Result<Self> {
+        let resume_points = Arc::new(FileTasks::default());
         Ok(Self {
-            server: StreamServer::start(session.clone(), resume_hints.clone()).await?,
+            server: StreamServer::start(session.clone(), resume_points.clone()).await?,
             session,
             download_dir,
             metadata: MetadataStore::new(data_dir.join("torrent_metadata")),
             known: Mutex::default(),
             demand: Mutex::default(),
             starting: Mutex::default(),
-            resume_hints,
+            resume_points,
+            time_indexes: TimeIndexes::default(),
+            deleting: tokio::sync::Mutex::default(),
         })
     }
 
@@ -115,25 +152,28 @@ impl TorrentManager {
         self.metadata.import(path)
     }
 
-    /// starts downloading a file so it can be played. `resume_fraction` is how far into the file
+    /// starts downloading a file so it can be played. `resume_fraction` is how far into the video
     /// playback starts, from 0 to 1.
     pub async fn prepare_stream(&self, handle_id: usize, file_index: usize, resume_fraction: Option<f64>) -> Result<()> {
         // whatever played before doesn't need its resume point anymore
-        self.resume_hints.cancel_all();
+        self.resume_points.cancel_all();
         let metadata = self.known_metadata(handle_id)?;
         let source = AddTorrent::from_bytes(metadata.bytes.clone());
-        let (session_id, torrent) = self.start_file(source, metadata.seen_peers.clone(), file_index).await?;
-        self.demand.lock().unwrap().playing = Some(SessionFile { session_id, file_index });
-        self.demand.lock().unwrap().warm.take_if(|warm| warm.file.session_id == session_id);
+        let (session_id, torrent, opening) = self.start_file(source, metadata.seen_peers.clone(), file_index).await?;
+        opening.finish(|demand| {
+            demand.playing = Some(SessionFile { session_id, file_index });
+            demand.warm.take_if(|warm| warm.file.session_id == session_id);
+        });
         self.settle_all().await;
 
         let prefetch = Prefetch::start(&torrent, file_index);
-        if let Some(fraction) = resume_fraction {
+        let resume_point = resume_fraction.map(|fraction| {
             let file = SessionFile { session_id, file_index };
-            prefetch::hold_resume_point(torrent, file, fraction, &self.resume_hints);
-        }
+            let indexes = self.time_indexes.clone();
+            ResumePoint::start(torrent, file, fraction, prefetch.clone(), indexes, &self.resume_points)
+        });
         if let Some(known) = self.known.lock().unwrap().get_mut(handle_id) {
-            known.stream = Some(PreparedStream { session_id, prefetch });
+            known.stream = Some(PreparedStream { session_id, prefetch, resume_point });
         }
         Ok(())
     }
@@ -155,14 +195,17 @@ impl TorrentManager {
             None => (self.metadata.source(magnet_link)?, Vec::new()),
         };
         let start = tokio::time::timeout(METADATA_TIMEOUT, self.start_file(source, seen_peers, file_index));
-        let (session_id, torrent) = start.await.context("timed out while warming up the torrent")??;
+        let (session_id, torrent, opening) = start.await.context("timed out while warming up the torrent")??;
 
-        {
-            let mut demand = self.demand.lock().unwrap();
-            if demand.warm.as_ref().is_some_and(|warm| warm.number > number) {
-                return Ok(());
+        let mut is_newest = false;
+        opening.finish(|demand| {
+            is_newest = demand.warm.as_ref().is_none_or(|warm| warm.number < number);
+            if is_newest {
+                demand.warm = Some(Warm { file: SessionFile { session_id, file_index }, number });
             }
-            demand.warm = Some(Warm { file: SessionFile { session_id, file_index }, number });
+        });
+        if !is_newest {
+            return Ok(());
         }
         self.settle_all().await;
         Prefetch::start(&torrent, file_index);
@@ -181,6 +224,7 @@ impl TorrentManager {
 
     /// lets go of the file that was playing.
     pub async fn stop_playing(&self) {
+        self.resume_points.cancel_all();
         let was_playing = self.demand.lock().unwrap().playing.take().is_some();
         if was_playing {
             self.discard_leftovers().await;
@@ -194,27 +238,34 @@ impl TorrentManager {
         source: AddTorrent<'_>,
         seen_peers: Vec<SocketAddr>,
         file_index: usize,
-    ) -> Result<(usize, Arc<ManagedTorrent>)> {
+    ) -> Result<(usize, Arc<ManagedTorrent>, Opening<'_>)> {
+        let opening = self.open(source_hash(&source)).await;
         let options = AddTorrentOptions {
             overwrite: true,
             only_files: Some(vec![file_index]),
             // a folder of its own, so its files can be told apart from those of other torrents
-            sub_folder: source_hash(&source),
+            sub_folder: opening.info_hash.clone(),
             force_tracker_interval: Some(TRACKER_INTERVAL),
             initial_peers: (!seen_peers.is_empty()).then_some(seen_peers),
             ..Default::default()
         };
         match self.session.add_torrent(source, Some(options)).await? {
-            AddTorrentResponse::Added(session_id, torrent) => Ok((session_id, torrent)),
+            AddTorrentResponse::Added(session_id, torrent) => Ok((session_id, torrent, opening)),
             AddTorrentResponse::AlreadyManaged(session_id, torrent) => {
                 // what else it downloads is settled once the caller says what the file is for
                 let mut files = self.wanted_files(&torrent);
                 files.insert(file_index);
                 self.download_files(&torrent, &files).await?;
-                Ok((session_id, torrent))
+                Ok((session_id, torrent, opening))
             }
             AddTorrentResponse::ListOnly(_) => bail!("the torrent was listed instead of started"),
         }
+    }
+
+    async fn open(&self, info_hash: Option<String>) -> Opening<'_> {
+        let _deleting = self.deleting.lock().await;
+        self.demand.lock().unwrap().opening.extend(info_hash.clone());
+        Opening { manager: self, info_hash }
     }
 
     async fn download_files(&self, torrent: &Arc<ManagedTorrent>, files: &HashSet<usize>) -> Result<()> {
@@ -237,9 +288,16 @@ impl TorrentManager {
 
     /// has a torrent download what is wanted from it, or pauses it when that is nothing.
     async fn settle(&self, torrent: &Arc<ManagedTorrent>) {
-        let files = self.wanted_files(torrent);
+        let (files, is_opening) = {
+            let demand = self.demand.lock().unwrap();
+            let info_hash = torrent.info_hash().as_string();
+            (demand.files(torrent.id(), &info_hash), demand.opening.contains(&info_hash))
+        };
         let is_checking = matches!(torrent.stats().state, TorrentStatsState::Initializing { .. });
         let result = if files.is_empty() {
+            if is_opening {
+                return;
+            }
             if torrent.stats().error.is_some() {
                 // only starting over gets it out of that
                 return self.remove_from_session(|session_id| session_id == torrent.id()).await;
@@ -276,6 +334,15 @@ impl TorrentManager {
     /// have already.
     pub fn downloaded_url(&self, url: &str) -> String {
         self.server.downloaded_url(url)
+    }
+
+    /// where `downloaded_url` has something to read, from 0 for the start of the file to 1 for its end.
+    pub fn downloaded_shares(&self, url: &str) -> Vec<(f64, f64)> {
+        let Some(file) = self.server.file_of(url) else { return vec![(0.0, 1.0)] };
+        let Some(torrent) = self.session.get(TorrentIdOrHash::Id(file.session_id)) else { return Vec::new() };
+        let size = status::with_file(&torrent, file.file_index, |file, _| file.len).unwrap_or(0) as f64;
+        let parts = status::downloaded_parts(&torrent, file.file_index).unwrap_or_default();
+        parts.into_iter().map(|(start, end)| (start as f64 / size, end as f64 / size)).collect()
     }
 
     /// an address for a downloaded file, which plays without the torrent.

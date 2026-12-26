@@ -61,7 +61,7 @@
     {/if}
     <span class="media-tile-text">
       {#if logo}
-        <img class={["media-tile-logo", { invert: logo.invert }]} src={logo.url} alt="" decoding="async" />
+        <img class={["media-tile-logo", { invert: logo.invert }]} src={logo.url} width={logo.width} alt="" decoding="async" />
       {:else if logo === null}
         <strong>{title}</strong>
       {/if}

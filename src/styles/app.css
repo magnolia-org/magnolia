@@ -17,6 +17,11 @@
   transform: translateY(-100%);
 }
 
+/* the player lies on top of it there, and would only darken it */
+.app:has(> .video-player.fullscreen:not(.covered)) .titlebar-wrapper {
+  visibility: hidden;
+}
+
 .titlebar-wrapper.hidden *:not(.window-controls, .window-controls *) {
   pointer-events: none;
 }

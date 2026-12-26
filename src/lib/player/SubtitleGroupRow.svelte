@@ -2,7 +2,7 @@
   import { untrack, type Snippet } from "svelte";
   import type { Language } from "../utils/languages";
   import Score from "../ui/Score.svelte";
-  import { describeRating, type SubtitleChoice, type SubtitleGroup } from "./trackChoices";
+  import { describePopularity, shortCount, type SubtitleChoice, type SubtitleGroup } from "./trackChoices";
 
   interface Props {
     group: SubtitleGroup;
@@ -22,10 +22,14 @@
 
 {#snippet about({ kind, online }: SubtitleChoice)}
   {#if kind}<em class="subtitle-kind">{kind}</em>{/if}
-  {#if online?.rating}
-    <span class="subtitle-rating" title={describeRating(online.rating, online.votes)}>
-      <Score value={online.rating} />
-      {#if online.votes}<small>({online.votes})</small>{/if}
+  {#if online && (online.rating || online.downloads)}
+    <span class="subtitle-popularity" title={describePopularity(online)}>
+      {#if online.rating}
+        <Score value={online.rating} />
+        {#if online.votes}<small>({online.votes})</small>{/if}
+      {:else}
+        <small><i class="ri-download-line" aria-hidden="true"></i>{shortCount(online.downloads)}</small>
+      {/if}
     </span>
   {/if}
 {/snippet}

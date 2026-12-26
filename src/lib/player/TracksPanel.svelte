@@ -2,6 +2,7 @@
   import Button from "../ui/Button.svelte";
   import type { Language } from "../utils/languages";
   import type { Player } from "./player.svelte";
+  import { formatOffset } from "./playerShortcuts";
   import PlayerPanel from "./PlayerPanel.svelte";
   import SubtitleGroupRow from "./SubtitleGroupRow.svelte";
   import "../../styles/ui/menu.css";
@@ -11,6 +12,13 @@
 
   const { tracks } = $derived(player);
   const mini = $derived(player.window.mini);
+  const syncLabel = $derived.by(() => {
+    const status = tracks.syncStatus;
+    if (!status) return "";
+    if (status.state === "moved") return `Synced ${formatOffset(status.seconds)}`;
+    if (status.state === "listening") return status.is_waiting ? "Waiting for download" : "Syncing...";
+    return { in_time: "In sync", failed: "Couldn't sync" }[status.state];
+  });
   const tools = $derived([
     { label: "Load a file", icon: "ri-folder-open-line", run: () => tracks.loadSubtitleFile() },
     ...(tracks.canFindMore
@@ -60,7 +68,7 @@
     </div>
 
     <div class="tracks-column">
-      <h3>Subtitles</h3>
+      <h3>Subtitles{#if syncLabel}<small role="status">{syncLabel}</small>{/if}</h3>
       <div class="tracks-list">
         <button
           type="button"

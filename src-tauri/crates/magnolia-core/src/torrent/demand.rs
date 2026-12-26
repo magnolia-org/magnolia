@@ -16,6 +16,8 @@ pub(super) struct Demand {
     pub unfinished: HashSet<String>,
     /// info hashes of torrents whose downloads are done or canceled, to delete once nobody watches
     pub leftovers: HashSet<String>,
+    /// info hashes of torrents that nobody could claim yet, once for each time they are being opened
+    pub opening: Vec<String>,
 }
 
 /// a file that was started before play was pressed.
@@ -39,6 +41,12 @@ impl Demand {
     pub fn is_watched(&self, session_id: usize) -> bool {
         let is_this = |file: SessionFile| file.session_id == session_id;
         self.playing.is_some_and(is_this) || self.warm.as_ref().is_some_and(|warm| is_this(warm.file))
+    }
+
+    pub fn stop_opening(&mut self, info_hash: Option<String>) {
+        if let Some(index) = self.opening.iter().position(|hash| Some(hash) == info_hash.as_ref()) {
+            self.opening.swap_remove(index);
+        }
     }
 
     /// nothing of these torrents plays anymore, since they left the session.

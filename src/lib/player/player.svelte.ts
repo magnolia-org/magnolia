@@ -88,7 +88,7 @@ export class Player {
         "mpv-seekable-ranges": (ranges) => (this.video.cached = ranges),
         "mpv-tracks-update": (tracks) => (this.video.tracks = tracks),
         "mpv-chapters-update": (chapters) => this.video.readChapters(chapters),
-        "subtitles-synced": () => this.tracks.markSynced(),
+        "subtitle-sync-status": (status) => this.tracks.readSyncStatus(status),
         "mpv-playback-completed": () => this.#progress.complete(),
         "mpv-end-file": (reason) => this.#handleEnd(reason),
         file_loaded: () => this.#handleLoaded(subtitlesFound),
@@ -161,7 +161,9 @@ export class Player {
     if (stream.isTorrent && handleId !== null && fileIndex !== null) this.stream.start(handleId, fileIndex);
     try {
       // the loading screen goes once mpv says the file is open
-      await playVideo(stream.url, initialTimestamp > 0 ? initialTimestamp : null);
+      const tracks = await this.tracks.firstTracks();
+      if (this.#stopped.signal.aborted) return;
+      await playVideo(stream.url, initialTimestamp > 0 ? initialTimestamp : null, tracks);
     } catch (error) {
       console.error("failed to open the stream:", error);
       playback.fail("The player couldn't open this file.");

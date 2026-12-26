@@ -2,7 +2,7 @@
 
 use magnolia_core::anime::TmdbEpisodeDate;
 use magnolia_core::settings::Settings;
-use magnolia_core::track_preferences::TrackPreference;
+use magnolia_core::track_preferences::{SubtitlePick, TrackPreference};
 use magnolia_core::watch_progress::ProgressUpdate;
 use magnolia_core::watch_state::{ProgressEntry, ResumeTarget, SeasonInfo, WatchHistoryEntry};
 use serde_json::Value;
@@ -103,6 +103,16 @@ pub fn save_track_preference(core: CoreState<'_>, magnet_link: String, preferenc
 #[tauri::command(async)]
 pub fn get_track_preference(core: CoreState<'_>, magnet_link: String) -> Option<TrackPreference> {
     core.track_preferences.get(&magnet_link)
+}
+
+#[tauri::command(async)]
+pub fn save_subtitle_pick(core: CoreState<'_>, show_id: i64, pick: Option<SubtitlePick>) {
+    core.track_preferences.save_pick(show_id, pick);
+}
+
+#[tauri::command(async)]
+pub fn get_subtitle_pick(core: CoreState<'_>, show_id: i64) -> Option<SubtitlePick> {
+    core.track_preferences.pick(show_id)
 }
 
 #[tauri::command(async)]

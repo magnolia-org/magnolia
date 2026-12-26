@@ -4,7 +4,9 @@ import type { ShortcutFlash } from "./shortcutFlash.svelte";
 import { volume } from "./volume.svelte";
 
 export function formatOffset(seconds: number): string {
-  return `${seconds > 0 ? "+" : ""}${seconds.toFixed(1)}s`;
+  // "|| 0" takes the minus from -0
+  const rounded = Math.round(seconds * 10) / 10 || 0;
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)}s`;
 }
 
 type Shortcut = (player: Player, flash: ShortcutFlash) => void;

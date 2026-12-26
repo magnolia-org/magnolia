@@ -6,15 +6,29 @@ export interface LogoImage {
   url: string;
   /** black lettering that has to be drawn white over the art */
   invert: boolean;
+  /** how wide to draw it, in pixels */
+  width: number;
+}
+
+// logos look equally big when they cover the same area, however wide or square they are
+const LOGO_AREA = 7000;
+const MAX_LOGO_WIDTH = 200;
+const MAX_LOGO_HEIGHT = 68;
+
+function logoWidth(aspectRatio: number) {
+  return Math.round(Math.min(Math.sqrt(LOGO_AREA * aspectRatio), MAX_LOGO_WIDTH, MAX_LOGO_HEIGHT * aspectRatio));
 }
 
 // one lookup per title for the whole session, shared by every tile showing it
 const cache = new Map<string, Promise<LogoImage | null>>();
 
+// the best first. null is for logos without words, and newer anime often only have a japanese one
+const LANGUAGES = ['en', null, 'ja'];
+
 function pickLogo(logos: TitleLogo[] | undefined): TitleLogo | null {
-  const usable = (logos || []).filter((logo) => logo.iso_639_1 === 'en' || logo.iso_639_1 === null);
+  const usable = (logos || []).filter((logo) => LANGUAGES.includes(logo.iso_639_1));
   usable.sort((a, b) =>
-    Number(b.iso_639_1 === 'en') - Number(a.iso_639_1 === 'en') || (b.vote_average || 0) - (a.vote_average || 0));
+    LANGUAGES.indexOf(a.iso_639_1) - LANGUAGES.indexOf(b.iso_639_1) || (b.vote_average || 0) - (a.vote_average || 0));
   return usable[0] || null;
 }
 
@@ -36,7 +50,7 @@ async function isDarkLogo(path: string) {
   }
 }
 
-// resolves to { url, invert } or null when tmdb has no english logo for the title
+// resolves to { url, invert } or null when tmdb has no logo for the title in any of LANGUAGES
 export function getTitleLogo(item: MediaItem): Promise<LogoImage | null> {
   const mediaType = item.media_type === 'movie' ? 'movie' : 'tv';
   const key = `${item.id}-${mediaType}`;
@@ -53,9 +67,9 @@ export function getTitleLogo(item: MediaItem): Promise<LogoImage | null> {
 }
 
 async function findTitleLogo(mediaType: MediaType, id: number): Promise<LogoImage | null> {
-  const images = await tmdbGet<{ logos?: TitleLogo[] }>(`${mediaType}/${id}/images`, { include_image_language: 'en,null' });
+  const images = await tmdbGet<{ logos?: TitleLogo[] }>(`${mediaType}/${id}/images`, { include_image_language: LANGUAGES.map(String).join(',') });
   const logo = pickLogo(images.logos);
   const url = getImageUrl(logo?.file_path, 'w500');
   if (!logo || !url) return null;
-  return { url, invert: await isDarkLogo(logo.file_path) };
+  return { url, invert: await isDarkLogo(logo.file_path), width: logoWidth(logo.aspect_ratio) };
 }

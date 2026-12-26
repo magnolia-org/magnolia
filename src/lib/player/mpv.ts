@@ -7,8 +7,15 @@ function logFailure(error: unknown) {
   console.warn("mpv refused a command:", error);
 }
 
-export function playVideo(url: string, resumePosition: number | null) {
-  return invoke<void>("play_video", { url, resumePosition });
+/** the tracks a video starts with. null leaves the choice to mpv */
+export interface FirstTracks {
+  audio_language: string | null;
+  subtitle_track: number | null;
+  subtitle_language: string | null;
+}
+
+export function playVideo(url: string, resumePosition: number | null, tracks: FirstTracks) {
+  return invoke<void>("play_video", { url, resumePosition, tracks });
 }
 
 /** makes the picture behind the page go away */

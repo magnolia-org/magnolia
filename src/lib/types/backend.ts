@@ -183,6 +183,8 @@ export interface OnlineSubtitle {
   /** only translates the foreign parts */
   is_forced: boolean;
   release_name: string | null;
+  /** 0 when the source doesn't say */
+  downloads: number;
   /** from 1 to 10, none without votes */
   rating: number | null;
   /** how many people rated it, when the source says */
@@ -193,6 +195,16 @@ export interface OnlineSubtitle {
   score: number;
   /** made for the same kind of release as the video, or the closest there is */
   is_suggested: boolean;
+}
+
+/** which of the subtitles found online was picked for a show, to pick its like in other episodes */
+export interface SubtitlePick {
+  language: string;
+  /** the name of the site */
+  source: string;
+  kind: string | null;
+  /** how many like it were listed above it */
+  position: number;
 }
 
 /** the audio and subtitles picked for a torrent. ids are mpv's track ids */

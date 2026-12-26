@@ -89,25 +89,11 @@ function walkTree(rootDir, onDirectory, onFile) {
   }
 }
 
-function shouldIncludeBundleDir(bundleDir) {
-  const rel = relative(bundleRoot, bundleDir).split(sep).join("/");
-  if (!rel || rel.startsWith("..")) return false;
-
-  if (rel.endsWith("/usr/bin") || rel === "usr/bin") return true;
-  if (rel.endsWith("/usr/lib") || rel === "usr/lib") return true;
-  if (rel.includes("/usr/lib/")) return true;
-  if (rel.includes(".AppDir/usr/bin")) return true;
-  if (rel.includes(".AppDir/usr/lib")) return true;
-  return false;
-}
-
-function shouldIncludeDebDataDir(dataRoot, dataDir) {
-  const rel = relative(dataRoot, dataDir).split(sep).join("/");
-  if (!rel || rel.startsWith("..")) return false;
-
-  if (rel === "usr/lib") return true;
-  if (rel.startsWith("usr/lib/")) return true;
-  return false;
+// the executable only looks for its libraries here (see the rpath in src-tauri/build.rs), so a copy
+// in any other folder is never loaded
+function isUsrLib(rootDir, dir) {
+  const rel = relative(rootDir, dir).split(sep).join("/");
+  return rel === "usr/lib" || rel.endsWith("/usr/lib");
 }
 
 function isExcludedRuntimeSharedObject(name) {
@@ -162,7 +148,7 @@ function collectBundleTargetDirs() {
   walkTree(
     bundleRoot,
     (fullPath) => {
-      if (shouldIncludeBundleDir(fullPath)) {
+      if (isUsrLib(bundleRoot, fullPath)) {
         targetDirs.add(fullPath);
       }
     },
@@ -200,36 +186,14 @@ function copyRuntimeLibsToDirs(targetDirs, runtimeLibSources) {
   return { copied, removedExcluded };
 }
 
-function detectDataArchiveKind(dataArchiveName) {
-  if (dataArchiveName.endsWith(".tar.xz")) return "xz";
-  if (dataArchiveName.endsWith(".tar.gz")) return "gz";
-  if (dataArchiveName.endsWith(".tar.bz2")) return "bz2";
-  if (dataArchiveName.endsWith(".tar.zst")) return "zst";
-  if (dataArchiveName.endsWith(".tar")) return "plain";
-  throw new Error(`Unsupported data archive format in deb: ${dataArchiveName}`);
-}
-
-function rebuildDataArchive(dataRoot, dataArchivePath, kind) {
+function rebuildDataArchive(dataRoot, dataArchivePath) {
   const ownershipArgs = ["--numeric-owner", "--owner=0", "--group=0"];
-  const argsByKind = {
-    xz: ["-cJf", dataArchivePath, ...ownershipArgs, "-C", dataRoot, "."],
-    gz: ["-czf", dataArchivePath, ...ownershipArgs, "-C", dataRoot, "."],
-    bz2: ["-cjf", dataArchivePath, ...ownershipArgs, "-C", dataRoot, "."],
-    zst: ["-c", "--zstd", "-f", dataArchivePath, ...ownershipArgs, "-C", dataRoot, "."],
-    plain: ["-cf", dataArchivePath, ...ownershipArgs, "-C", dataRoot, "."],
-  };
-
-  const tarArgs = argsByKind[kind];
-  if (!tarArgs) {
-    throw new Error(`Unsupported data archive kind: ${kind}`);
-  }
-  runOrThrow("tar", tarArgs, undefined);
+  runOrThrow("tar", ["-cJf", dataArchivePath, ...ownershipArgs, "-C", dataRoot, "."], undefined);
 }
 
 function patchDebPackage(debPath, runtimeLibSources) {
   const tempRoot = mkdtempSync(resolve(tmpdir(), "magnolia-linux-bundle-"));
   let copied = 0;
-  let targetDirCount = 0;
   let removedExcluded = 0;
 
   try {
@@ -252,40 +216,23 @@ function patchDebPackage(debPath, runtimeLibSources) {
     runOrThrow("tar", ["-xf", dataArchivePath, "-C", dataRoot], undefined);
     const removedFromUsrBin = removeRuntimeLibsFromUsrBin(dataRoot);
 
-    const targetDirs = new Set();
-    walkTree(
-      dataRoot,
-      (fullPath) => {
-        if (shouldIncludeDebDataDir(dataRoot, fullPath)) {
-          targetDirs.add(fullPath);
-        }
-      },
-      null
-    );
-
-    if (targetDirs.size === 0) {
-      // Keep a safe fallback so libs are still packaged when deb layout changes.
-      const fallback = resolve(dataRoot, "usr", "lib");
-      targetDirs.add(fallback);
-    }
-
-    const copyResult = copyRuntimeLibsToDirs(targetDirs, runtimeLibSources);
+    const copyResult = copyRuntimeLibsToDirs([resolve(dataRoot, "usr", "lib")], runtimeLibSources);
     copied += copyResult.copied;
     removedExcluded += copyResult.removedExcluded;
-    targetDirCount = targetDirs.size;
 
-    const archiveKind = detectDataArchiveKind(dataArchiveName);
-    rebuildDataArchive(dataRoot, dataArchivePath, archiveKind);
+    // a quarter smaller than the gzip that tauri uses
+    const rebuiltArchiveName = "data.tar.xz";
+    rebuildDataArchive(dataRoot, resolve(tempRoot, rebuiltArchiveName));
 
     const rebuiltDebPath = resolve(tempRoot, "rebuilt.deb");
     runOrThrow(
       "ar",
-      ["rcs", rebuiltDebPath, "debian-binary", controlArchiveName, dataArchiveName],
+      ["rcs", rebuiltDebPath, "debian-binary", controlArchiveName, rebuiltArchiveName],
       tempRoot
     );
     copyFileSync(rebuiltDebPath, debPath);
 
-    return { copied, targetDirs: targetDirCount, removedFromUsrBin, removedExcluded };
+    return { copied, removedFromUsrBin, removedExcluded };
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -315,13 +262,11 @@ function main() {
   }
 
   let debPatchedCount = 0;
-  let debTargetDirs = 0;
   let removedFromUsrBin = 0;
   for (const debPath of debFiles) {
     const result = patchDebPackage(debPath, sources);
     copied += result.copied;
     debPatchedCount += 1;
-    debTargetDirs += result.targetDirs;
     removedFromUsrBin += result.removedFromUsrBin;
     removedExcluded += result.removedExcluded;
   }
@@ -330,7 +275,7 @@ function main() {
     expandedTargetDirs.size > 0 ? `expanded-dirs=${expandedTargetDirs.size}` : "expanded-dirs=0";
   const debMessage =
     debPatchedCount > 0
-      ? `deb-packages=${debPatchedCount},deb-target-dirs=${debTargetDirs},removed-usr-bin-libs=${removedFromUsrBin}`
+      ? `deb-packages=${debPatchedCount},removed-usr-bin-libs=${removedFromUsrBin}`
       : "deb-packages=0";
 
   console.log(

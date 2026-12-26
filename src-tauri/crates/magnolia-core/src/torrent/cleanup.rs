@@ -23,7 +23,12 @@ impl TorrentManager {
     /// kept. an open file keeps its disk space even after it is deleted, so its torrent has to
     /// leave the session first.
     pub async fn wipe_downloads(self: &Arc<Self>) -> Result<()> {
-        self.demand.lock().unwrap().playing = None;
+        let deleting = self.deleting.lock().await;
+        let opening = {
+            let mut demand = self.demand.lock().unwrap();
+            demand.playing = None;
+            demand.opening.clone()
+        };
         let warm = self.warm_torrent();
         let mut kept_ids = self.downloading_ids();
         let mut kept_paths = self.unfinished_folders();
@@ -31,11 +36,16 @@ impl TorrentManager {
             kept_ids.push(*session_id);
             kept_paths.push(folder.clone());
         }
+        for info_hash in &opening {
+            kept_ids.extend(self.torrent_by_hash(info_hash).map(|torrent| torrent.id()));
+            kept_paths.push(self.download_dir.join(info_hash));
+        }
 
         self.remove_from_session(|session_id| !kept_ids.contains(&session_id)).await;
         self.settle_all().await;
         let download_dir = self.download_dir.clone();
         tokio::task::spawn_blocking(move || remove_all_except(&download_dir, &kept_paths)).await?;
+        drop(deleting);
 
         if let Some(WarmTorrent::Restart { magnet_link, file_index }) = warm {
             if let Err(e) = self.warm(&magnet_link, file_index).await {
@@ -90,7 +100,7 @@ impl TorrentManager {
         for torrent in self.known.lock().unwrap().iter_mut() {
             torrent.stream.take_if(|stream| removed.contains(&stream.session_id));
         }
-        self.resume_hints.cancel_where(|file| removed.contains(&file.session_id));
+        self.resume_points.cancel_where(|file| removed.contains(&file.session_id));
         self.demand.lock().unwrap().forget(&removed);
     }
 }
@@ -119,6 +129,57 @@ fn remove_all_except(dir: &Path, keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_torrent_opened_during_the_cleanup_keeps_its_files() {
+        let source = tempfile::tempdir().unwrap();
+        let pack = source.path().join("pack");
+        fs::create_dir(&pack).unwrap();
+        for episode in 0..20 {
+            fs::write(pack.join(format!("{episode}.mkv")), vec![episode as u8 + 1; 40_000]).unwrap();
+        }
+        let options = librqbit::CreateTorrentOptions { piece_length: Some(16 * 1024), ..Default::default() };
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let torrent = librqbit::create_torrent(&pack, options, &spawner).await.unwrap();
+        let torrent_file = source.path().join("pack.torrent");
+        fs::write(&torrent_file, torrent.as_bytes().unwrap()).unwrap();
+
+        for delay in 0..10 {
+            let data = tempfile::tempdir().unwrap();
+            let folder = data.path().join("torrents");
+            fs::create_dir(&folder).unwrap();
+            let options = librqbit::SessionOptions { dht: None, ..Default::default() };
+            let session = librqbit::Session::new_with_opts(folder.clone(), options).await.unwrap();
+            let manager = TorrentManager::with_session(session, data.path(), folder.clone()).await.unwrap();
+            let manager = Arc::new(manager);
+            let magnet_link = manager.import_torrent_file(&torrent_file).unwrap();
+            let handle_id = manager.add(&magnet_link).await.unwrap();
+            // what the last run left behind
+            let own_folder = folder.join(torrent.info_hash().as_string());
+            for (folder, files) in [(&own_folder, 1500), (&folder.join("other"), 1)] {
+                fs::create_dir(folder).unwrap();
+                (0..files).for_each(|index| fs::write(folder.join(format!("{index}.mkv")), "old").unwrap());
+            }
+
+            let (wiped, prepared) = tokio::join!(
+                tokio::spawn({ let manager = manager.clone(); async move {
+                    tokio::time::sleep(std::time::Duration::from_micros(delay * 100)).await;
+                    manager.wipe_downloads().await
+                } }),
+                tokio::spawn({ let manager = manager.clone(); async move { manager.prepare_stream(handle_id, 3, None).await } }),
+            );
+            wiped.unwrap().unwrap();
+            let prepared = prepared.unwrap();
+            // it goes when the cleanup starts once it had opened, but never just its files
+            if manager.demand.lock().unwrap().playing.is_some() {
+                prepared.unwrap();
+                let torrent = manager.torrent_by_hash(&torrent.info_hash().as_string()).unwrap();
+                torrent.wait_until_initialized().await.unwrap();
+                assert!(own_folder.join("3.mkv").exists(), "deleted in round {delay}");
+            }
+            assert!(!folder.join("other").exists());
+        }
+    }
 
     #[test]
     fn only_kept_files_and_folders_survive() {

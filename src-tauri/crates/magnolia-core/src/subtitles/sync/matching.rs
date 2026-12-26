@@ -26,6 +26,7 @@ const SPEEDS: [f64; 7] = [1.0, 25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 /
 const MAX_OFFSET: f64 = 240.0;
 /// how far apart the offsets that are tried first are, in steps of `STEP`.
 const COARSE: usize = 2;
+const OFFSETS: usize = (2.0 * MAX_OFFSET / STEP) as usize / COARSE + 1;
 const FINE_STEP: f64 = 0.01;
 /// how much better another speed has to explain the speech, since a wrong one does harm later.
 const SPEED_ADVANTAGE: f64 = 1.03;
@@ -38,6 +39,13 @@ const OVERLAP_COST_PER_SECOND: f64 = 0.6;
 const MIN_ADVANTAGE: f64 = 1.4;
 /// with fewer seconds of sound, too much fits by chance.
 const MIN_HEARD: f64 = 340.0;
+/// enough to find subtitles that are only a little off, when they fit much better there than elsewhere.
+const MIN_HEARD_NEARBY: f64 = 60.0;
+/// how far off those can be, in seconds, and how far ahead of any other offset they have to be, in
+/// standard deviations.
+const NEARBY: [(f64, f64); 2] = [(10.0, 0.5), (30.0, 1.0)];
+/// offsets this close are the same place, in seconds.
+const SAME_PLACE: f64 = 1.5;
 /// how far lines are moved to where they can only fit by chance, in seconds.
 const ELSEWHERE: f64 = 600.0;
 
@@ -53,6 +61,13 @@ impl Timing {
         lines.iter().map(|line| (self.at(line.start) - other.at(line.start)).abs()).fold(0.0, f64::max)
     }
 
+    /// the seconds that most lines are moved by, or close to it.
+    pub fn typical_shift(&self, lines: &[Line]) -> f64 {
+        let mut shifts: Vec<f64> = lines.iter().map(|line| self.at(line.start) - line.start).collect();
+        shifts.sort_by(f64::total_cmp);
+        shifts.get(shifts.len() / 2).copied().unwrap_or(0.0)
+    }
+
     /// leaves everything where it is.
     pub fn unchanged() -> Self {
         Self::shifted(0.0)
@@ -61,6 +76,31 @@ impl Timing {
     /// moves everything by as many seconds.
     pub fn shifted(offset: f64) -> Self {
         Self { speed: 1.0, shifts: vec![(0.0, offset)] }
+    }
+
+    /// a first answer from much less sound than `find` needs. moves everything by the same time, and
+    /// only finds subtitles that aren't far off.
+    pub fn find_nearby(lines: &[Line], speech: &Speech) -> Option<Self> {
+        if speech.heard() < MIN_HEARD_NEARBY {
+            return None;
+        }
+        let evidence = Evidence::new(speech);
+        let mut scores = vec![0.0; OFFSETS];
+        for line in lines {
+            evidence.add_to(&mut scores, *line);
+        }
+        let best = best_index(&scores);
+        let elsewhere = scores.iter().enumerate().filter(|(index, _)| {
+            index.abs_diff(best) as f64 * COARSE as f64 * STEP > SAME_PLACE
+        });
+        let second = elsewhere.map(|(_, score)| *score).fold(f64::MIN, f64::max);
+        let mean = scores.iter().sum::<f64>() / OFFSETS as f64;
+        let deviation = (scores.iter().map(|score| (score - mean).powi(2)).sum::<f64>() / OFFSETS as f64).sqrt();
+
+        let offset = coarse_offset(best);
+        let (_, min_lead) = NEARBY.into_iter().find(|(reach, _)| offset.abs() <= *reach)?;
+        let is_clear = scores[best] - second > min_lead * deviation;
+        is_clear.then(|| Self::shifted(evidence.refine(lines, offset)))
     }
 
     /// compares lines with what was heard. none as long as it isn't clear where they belong.
@@ -233,7 +273,7 @@ struct Path {
 
 impl Path {
     fn find(lines: Vec<Line>, evidence: &Evidence) -> Self {
-        let count = (2.0 * MAX_OFFSET / STEP) as usize / COARSE + 1;
+        let count = OFFSETS;
         // where only samples were heard, there is less speech to make up for a jump
         let discount = evidence.share.sqrt();
         let jump_cost = JUMP_COST * discount;

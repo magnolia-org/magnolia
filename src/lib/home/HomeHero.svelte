@@ -16,7 +16,7 @@
   import { mediaTitle, mediaTypeOf } from "../utils/media";
   import { recommendationDeck as deck, type ShownRecommendation } from "./recommendationDeck.svelte";
   import RecommendationPicker from "./RecommendationPicker.svelte";
-  import { BACKDROP_TURN_MS, flipPoster, swingAway, swingLine, turnBackdrop } from "./turnTransition";
+  import { flipPoster, swingAway, swingLine, turnBackdrop } from "./turnTransition";
   import "../../styles/title/title-hero.css";
   import "../../styles/home/home-hero.css";
 
@@ -24,7 +24,7 @@
 
   const GROUND_FADE_MS = 500;
   // the old picture stays put underneath while the new one fades in over it
-  const HOLD_WHILE_COVERED = { delay: BACKDROP_TURN_MS, duration: 0 };
+  const holdWhileCovered = (_node: Element) => ({ delay: GROUND_FADE_MS, duration: 0 });
   const MAX_GENRES = 3;
 
   const item = $derived(shown.item);
@@ -44,13 +44,14 @@
   }
 </script>
 
+<!-- keyed by the showing, not the title. svelte would bring back a title that is still leaving, with a jump -->
 <section class="home-hero" aria-label="Recommendations">
-  {#key shown.key}
+  {#key shown}
     <div
       class="home-hero-ground hero-ground"
       style:--ground={shown.groundColor}
       in:fade={{ duration: GROUND_FADE_MS }}
-      out:fade={HOLD_WHILE_COVERED}
+      out:holdWhileCovered
     >
       <div class="title-art">
         <img src={getImageUrl(item.backdrop_path, "w1280")} alt="" in:turnBackdrop />
@@ -60,7 +61,7 @@
 
   <div class="title-hero">
     <div class="title-poster">
-      {#key shown.key}
+      {#key shown}
         <img
           src={getImageUrl(item.poster_path, "w500")}
           alt="{name} poster"
@@ -72,7 +73,7 @@
 
     <div class="title-info">
       <div class="home-hero-text">
-        {#key shown.key}
+        {#key shown}
           <div out:swingAway>
             <div in:swingLine><TitleName {name} /></div>
             <p class="title-tagline home-hero-reason" in:swingLine={{ order: 1 }}>

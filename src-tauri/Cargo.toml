@@ -65,6 +65,11 @@ windows = { version = "0.62", features = [
 # DO NOT REMOVE!!
 custom-protocol = ["tauri/custom-protocol"]
 
+# finding speech takes ten times as long without this, also while developing
+[profile.dev.package]
+silero-vad-crs = { opt-level = 3 }
+magnolia-core = { opt-level = 2 }
+
 # The vendored librqbit carries streaming changes marked `magnolia:` (stream look-ahead,
 # several peers sharing a piece playback is blocked on, per-peer request caps while
 # streaming, a dead peer's pieces passing to its helpers). Keep this section when bumping

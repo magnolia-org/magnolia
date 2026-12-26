@@ -412,6 +412,26 @@ mod tests {
         .await;
     }
 
+    #[ignore = "downloads part of a film from the internet"]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resumed_film_has_enough_to_start_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(dir.path().to_path_buf()).await.unwrap());
+        let files = core.torrent_files(SINTEL, None, None, None).await.unwrap();
+        let film = files.files.iter().find(|file| file.name.ends_with(".mp4")).unwrap().index;
+        let handle_id = core.torrents.add(SINTEL).await.unwrap();
+        core.torrents.prepare_stream(handle_id, film, Some(0.6)).await.unwrap();
+        wait_until("the stream", async || {
+            core.torrents.stream_status(handle_id, film).await.is_ok_and(|status| status.url.is_some())
+        })
+        .await;
+        let ranges = core.torrents.playable_ranges(handle_id, film).await.unwrap();
+        // ten of its 888 seconds
+        let has_start = |(start, end): &(f64, f64)| *start <= 0.6 && *end >= 0.6 + 10.0 / 888.0;
+        assert!(ranges.iter().any(has_start), "{ranges:?}");
+        core.shut_down().await;
+    }
+
     /// a freely licensed film is watched while it downloads, and again once it has.
     #[ignore = "downloads 130 MB from the internet"]
     #[tokio::test(flavor = "multi_thread")]

@@ -17,6 +17,13 @@
   font-weight: 600;
 }
 
+.tracks-column h3 small {
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
 /* the height stays put, so opening a language never moves the row under the pointer */
 .tracks-list {
   height: min(424px, 100vh - 344px);
@@ -66,7 +73,7 @@
   color: rgba(255, 255, 255, 0.8);
 }
 
-.tracks-list .menu-row .subtitle-rating {
+.tracks-list .menu-row .subtitle-popularity {
   display: flex;
   flex: none;
   align-items: center;
@@ -75,22 +82,23 @@
   font-size: 13px;
 }
 
-.tracks-list .subtitle-rating .ui-score {
-  gap: 4px;
+.tracks-list .subtitle-popularity .ui-score {
+  gap: 1px;
 }
 
-.tracks-list .subtitle-rating i {
+.tracks-list .subtitle-popularity i {
+  margin-right: 3px;
   font-size: 12px;
   color: inherit;
 }
 
-.tracks-list .menu-row .subtitle-rating small {
+.tracks-list .menu-row .subtitle-popularity small {
   flex: none;
   margin-left: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.tracks-list .subtitle-rating + .ri-check-line {
+.tracks-list .subtitle-popularity + .ri-check-line {
   margin-left: 0;
 }
 
@@ -173,7 +181,7 @@
   min-height: 0;
 }
 
-.mini .tracks-list .subtitle-rating small {
+.mini .tracks-list .subtitle-popularity .ui-score + small {
   display: none;
 }
 

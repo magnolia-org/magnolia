@@ -33,7 +33,7 @@ pub async fn download_subtitle(
 }
 
 /// moves the subtitles from outside the video that are shown to where people speak. goes on in the
-/// background and emits `subtitles-synced` whenever they moved.
+/// background and emits `subtitle-sync-status` whenever there is news.
 #[tauri::command]
 pub fn start_subtitle_sync(app: AppHandle, sync: State<'_, SubtitleSync>) {
     sync.start(app);

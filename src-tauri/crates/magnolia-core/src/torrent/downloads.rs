@@ -131,7 +131,8 @@ impl TorrentManager {
     async fn start_torrent(&self, file: &TorrentFile) -> Result<()> {
         let metadata = self.metadata.resolve(&self.session, &file.magnet_link).await?;
         let source = AddTorrent::from_bytes(metadata.bytes);
-        let (_, torrent) = self.start_file(source, metadata.seen_peers, file.file_index).await?;
+        let (_, torrent, opening) = self.start_file(source, metadata.seen_peers, file.file_index).await?;
+        drop(opening);
         // it may have been canceled by now
         self.settle(&torrent).await;
         Ok(())
@@ -145,7 +146,11 @@ impl TorrentManager {
             leftovers.retain(|info_hash| !unfinished.contains(info_hash));
             leftovers.iter().cloned().collect()
         };
+        let _deleting = self.deleting.lock().await;
         for info_hash in leftovers {
+            if self.demand.lock().unwrap().opening.contains(&info_hash) {
+                continue;
+            }
             let torrent = self.torrent_by_hash(&info_hash);
             if torrent.as_ref().is_some_and(|torrent| self.demand.lock().unwrap().is_watched(torrent.id())) {
                 continue;
@@ -167,7 +172,7 @@ impl TorrentManager {
         }
     }
 
-    fn torrent_by_hash(&self, info_hash: &str) -> Option<Arc<ManagedTorrent>> {
+    pub(super) fn torrent_by_hash(&self, info_hash: &str) -> Option<Arc<ManagedTorrent>> {
         self.torrents().into_iter().find(|torrent| torrent.info_hash().as_string() == info_hash)
     }
 }

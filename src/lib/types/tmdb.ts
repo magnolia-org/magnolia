@@ -99,4 +99,6 @@ export interface TitleLogo {
   file_path: string;
   iso_639_1: string | null;
   vote_average?: number;
+  /** width divided by height */
+  aspect_ratio: number;
 }

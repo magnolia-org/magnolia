@@ -108,8 +108,23 @@ mod tests {
         let subtitles = moved(&lines, |time| time - 12.0);
         let timing = Timing::find(&subtitles, &heard(&lines, 320.0, 680.0)).unwrap();
         assert!(in_time(&timing, &lines, &subtitles) > 0.97, "{timing:?}");
+        assert!((timing.typical_shift(&subtitles) - 12.0).abs() < 0.2, "{timing:?}");
         assert_eq!(Timing::find(&subtitles, &heard(&lines, 320.0, 440.0)), None);
         assert_eq!(Timing::find(&[], &heard(&lines, 320.0, 680.0)), None);
+    }
+
+    #[test]
+    fn small_offsets_need_less_sound() {
+        let lines = conversation();
+        let speech = heard(&lines, 320.0, 440.0);
+        for offset in [-4.0, 0.0, 22.0] {
+            let subtitles = moved(&lines, |time| time + offset);
+            let timing = Timing::find_nearby(&subtitles, &speech).unwrap();
+            assert!(in_time(&timing, &lines, &subtitles) > 0.97, "{timing:?}");
+        }
+        assert_eq!(Timing::find_nearby(&moved(&lines, |time| time + 70.0), &speech), None);
+        assert_eq!(Timing::find_nearby(&lines, &heard(&lines, 320.0, 360.0)), None);
+        assert_eq!(Timing::find_nearby(&[], &speech), None);
     }
 
     #[test]

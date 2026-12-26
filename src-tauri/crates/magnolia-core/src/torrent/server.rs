@@ -21,7 +21,7 @@ use tokio_util::io::ReaderStream;
 
 use super::cancellation::{FileTasks, SessionFile};
 use super::prefetch::{HEAD_BYTES, TAIL_BYTES};
-use super::status::downloaded_parts;
+use super::status::{downloaded_parts, file_path};
 
 /// each read looks its piece up again, so small ones would slow the player down.
 const CHUNK_BYTES: usize = 256 * 1024;
@@ -42,13 +42,13 @@ struct ServerState {
     session: Arc<Session>,
     /// the newest request of each file
     requests: Arc<FileTasks>,
-    resume_hints: Arc<FileTasks>,
+    resume_points: Arc<FileTasks>,
     /// downloaded files that were played, which the url names by their position
     saved_files: Arc<Mutex<Vec<PathBuf>>>,
 }
 
 impl StreamServer {
-    pub async fn start(session: Arc<Session>, resume_hints: Arc<FileTasks>) -> Result<Self> {
+    pub async fn start(session: Arc<Session>, resume_points: Arc<FileTasks>) -> Result<Self> {
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
             .context("failed to start the streaming server")?;
@@ -60,7 +60,7 @@ impl StreamServer {
             .route(&format!("/{}/{{session_id}}/{{file_index}}", server.secret), get(serve_file))
             .route(&format!("/{}/{{session_id}}/{{file_index}}/{DOWNLOADED}", server.secret), get(serve_downloaded))
             .route(&format!("/{}/saved/{{index}}", server.secret), get(serve_saved_file))
-            .with_state(ServerState { session, requests: Arc::default(), resume_hints, saved_files });
+            .with_state(ServerState { session, requests: Arc::default(), resume_points, saved_files });
         tokio::spawn(async move {
             if let Err(e) = axum::serve(listener, router).await {
                 log::error!("the streaming server stopped: {e}");
@@ -85,6 +85,13 @@ impl StreamServer {
         } else {
             url.to_string()
         }
+    }
+
+    /// the torrent's file that an address from `url` plays.
+    pub fn file_of(&self, url: &str) -> Option<SessionFile> {
+        let rest = url.strip_prefix(&format!("http://{}/{}/", self.address, self.secret))?;
+        let (session_id, file_index) = rest.split_once('/')?;
+        Some(SessionFile { session_id: session_id.parse().ok()?, file_index: file_index.parse().ok()? })
     }
 
     pub fn saved_file_url(&self, path: PathBuf) -> String {
@@ -127,7 +134,7 @@ async fn serve_file(
     let replaced = state.requests.replace(file);
     let reads_middle = start >= HEAD_BYTES && start + TAIL_BYTES < size;
     if reads_middle {
-        state.resume_hints.cancel(file);
+        state.resume_points.cancel(file);
     }
 
     let reader = match open_reader(torrent, file_index, start).await {
@@ -266,11 +273,7 @@ async fn open_reader(
 }
 
 async fn open_from_disk(torrent: &ManagedTorrent, file_index: usize, start: u64) -> Result<tokio::fs::File> {
-    let path = torrent.with_metadata(|metadata| {
-        let file = metadata.file_infos.get(file_index)?;
-        Some(torrent.output_folder().join(&file.relative_filename))
-    })?;
-    let mut file = tokio::fs::File::open(path.context("the file is gone")?).await?;
+    let mut file = tokio::fs::File::open(file_path(torrent, file_index)?).await?;
     file.seek(SeekFrom::Start(start)).await?;
     Ok(file)
 }
@@ -370,7 +373,11 @@ mod tests {
         assert_eq!(get(&format!("bytes={}-", PIECE * 2 + 5)).await.0, 404);
         assert_eq!(get(&format!("bytes={}-", PIECE * 7 + 5)).await, (206, content[PIECE * 7 + 5..].to_vec().into()));
 
+        let file = server.file_of(&url).unwrap();
+        assert_eq!((file.session_id, file.file_index), (added.id(), 0));
+
         let saved = server.saved_file_url(path);
+        assert!(server.file_of(&saved).is_none());
         assert_eq!(server.downloaded_url(&saved), saved);
         assert_eq!(server.downloaded_url("https://example.com/a"), "https://example.com/a");
     }
