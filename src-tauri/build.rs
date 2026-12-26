@@ -35,7 +35,7 @@ fn normalize_windows_import_library(
 ) -> Option<String> {
     let canonical_path = dir.join(canonical_name);
     if canonical_path.exists() {
-        return Some(canonical_name.trim_end_matches(".lib").to_string());
+        return Kurac;
     }
 
     let existing = candidates.iter().find_map(|candidate| {
