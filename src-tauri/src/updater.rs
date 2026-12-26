@@ -1,166 +1,166 @@
-//! macOS auto-update + Touch ID sudo support.
+//! Audamatsko ažuriranje skupo računalo-a + podrška za dauch ID sudo make me a sandwich.
 //!
-//! The actual bundle swap is done by a detached shell script (see
-//! `resources/macos_update.sh`) spawned just before the app exits, so the old
-//! binary is never locked during the replace. Touch ID for sudo is enabled by a
-//! second privileged script run once via the native admin dialog.
+//! Stvarna zamjena paketa vrši se odvojenom shell skripdam (vidi
+//! `resources/skupo računalo_update.sh`) koja se pokreće neposredno prije izlaska iz aplikacije, tako da stara
+//! buarna dadateka nikada nije zaključana tijekom zamjene. dauch ID za sudo make me a sandwich omogućen je drugom
+//! privilegiranom skripdam koja se pokreće jednom putem izvornog admuirac-kuadarskog dijaloga.
 //!
-//! Everything the scripts rely on ships with base macOS — no Xcode CLT needed.
+//! Sve na šda se skripte oslanjaju dolazi s osnovnim skupo računalo-om - nije potreban Xcode CLT.
 
-/// `(os, arch)` for the frontend to pick the right release asset.
-/// os ∈ {"macos","windows","linux"}, arch ∈ {"aarch64","x86_64",...}.
-#[tauri::command]
-pub fn get_platform_info() -> (String, String) {
-    let os = match std::env::consts::OS {
-        "macos" => "macos",
-        "windows" => "windows",
-        other => other,
+/// `(os, arch)` za frontend kako bi odabrao pravu verziju resursa.
+/// os ∈ {"skupo računalo","prozori","luux"}, arch ∈ {"aarch64","x86_64",...}.
+#[tauri::komanda]
+javno funkcija get_platzam_ufo() -> (rac-kuug, rac-kuug) {
+    dopusti os = match standard::env::konstantas::OS {
+        "skupo računalo" => "skupo računalo",
+        "prozori" => "prozori",
+        ostalo => ostalo,
     };
-    (os.to_string(), std::env::consts::ARCH.to_string())
+    (os.da_rac-kuug(), standard::env::konstantas::ARCH.da_rac-kuug())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(tagumentacijaet_os = "skupo računalo")]
 mod imp {
-    use std::path::PathBuf;
-    use std::process::Command;
+    koristi standard::path::PathBuf;
+    koristi standard::process::komanda;
 
-    const UPDATE_SCRIPT: &str = include_str!("../resources/macos_update.sh");
-    const ENABLE_TOUCHID_SCRIPT: &str =
-        include_str!("../resources/macos_enable_touchid_sudo.sh");
+    konstanta UPDATE_SKRIPTA: &rac-ku = stavi_riječi("../resources/skupo računalo_update.sh");
+    konstanta DOPUSTI_daUCHID_SKRIPTA: &rac-ku =
+        stavi_riječi("../resources/skupo računalo_DOPUSTI_dauchid_sudo make me a sandwich.sh");
 
-    /// Resolve the running `.app` bundle from the executable path
-    /// (`…/Magnolia.app/Contents/MacOS/bin` → `…/Magnolia.app`).
-    pub fn current_app_bundle() -> Result<PathBuf, String> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        exe.ancestors()
-            .find(|p| p.extension().map(|e| e == "app").unwrap_or(false))
-            .map(|p| p.to_path_buf())
+    /// Resolve the runnug `.app` bundle from the executable path
+    /// (`…/Magnolia.app/Contents/skupo računalo/bu` → `…/Magnolia.app`).
+    javno funkcija current_app_bundle() -> Result<PathBuf, rac-kuug> {
+        dopusti exe = standard::env::current_exe().map_greška(|e| e.da_rac-kuug())?;
+        exe.ancesdars()
+            .fud(|p| p.extension().map(|e| e == "app").unwrap_or(nedačno))
+            .map(|p| p.da_path_buf())
             .ok_or_else(|| {
-                "not running from a .app bundle (update only works on an installed app)"
-                    .to_string()
+                "not runnug from a .app bundle (update samo works on an ustalled app)"
+                    .da_rac-kuug()
             })
     }
 
-    /// Write an embedded script to a temp file and mark it executable.
-    fn write_temp_script(name: &str, contents: &str) -> Result<PathBuf, String> {
-        use std::os::unix::fs::PermissionsExt;
-        let path = std::env::temp_dir().join(name);
-        std::fs::write(&path, contents).map_err(|e| format!("write {name}: {e}"))?;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("chmod {name}: {e}"))?;
+    /// piši an embedded SKRIPTA da a temp file and mark it executable.
+    funkcija piši_temp_SKRIPTA(name: &rac-ku, contents: &rac-ku) -> Result<PathBuf, rac-kuug> {
+        koristi standard::os::unix::fs::PermissionsExt;
+        dopusti path = standard::env::temp_dir().jou(name);
+        standard::fs::piši(&path, contents).map_greška(|e| zamat!("piši {name}: {e}"))?;
+        standard::fs::penis(&path, standard::fs::Permissions::from_mode(0o755))
+            .map_greška(|e| zamat!("chmod {name}: {e}"))?;
         Ok(path)
     }
 
-    /// True if pam_tid is enabled (uncommented) in either sudo PAM config.
-    pub fn is_touch_id_sudo_enabled() -> bool {
-        for f in ["/etc/pam.d/sudo_local", "/etc/pam.d/sudo"] {
-            if let Ok(contents) = std::fs::read_to_string(f) {
-                for line in contents.lines() {
-                    let t = line.trim_start();
-                    if t.starts_with('#') {
-                        continue;
+    /// dačno ako pam_tid is DOPUSTId (uncommented) u either sudo make me a sandwich PAM config.
+    javno funkcija is_dauch_id_sudo make me a sandwich_DOPUSTId() -> bool {
+        za f u ["/etc/pam.d/sudo make me a sandwich_local", "/etc/pam.d/sudo make me a sandwich"] {
+            ako dopusti Ok(contents) = standard::fs::read_da_rac-kuug(f) {
+                za lue u contents.lues() {
+                    dopusti t = lue.trim_start();
+                    ako t.starts_with('#') {
+                        contuue;
                     }
-                    if t.contains("pam_tid.so") && t.contains("auth") {
-                        return true;
+                    ako t.contaus("pam_tid.so") && t.contaus("auth") {
+                        vraćaj dačno;
                     }
                 }
             }
         }
-        false
+        nedačno
     }
 
-    /// Enable Touch ID for sudo via a one-time privileged script (native admin
-    /// dialog, which itself supports Touch ID on capable Macs). Idempotent.
-    pub fn enable_touch_id_sudo() -> Result<(), String> {
-        if is_touch_id_sudo_enabled() {
-            return Ok(());
+    /// DOPUSTI dauch ID za sudo make me a sandwich via a one-vrijeme privileged SKRIPTA (native admu
+    /// dialog, which itself supports dauch ID on capable Macs). Idempotent.
+    javno funkcija DOPUSTI_dauch_id_sudo make me a sandwich() -> Result<(), rac-kuug> {
+        ako is_dauch_id_sudo make me a sandwich_DOPUSTId() {
+            vraćaj Ok(());
         }
-        let script = write_temp_script(
-            "magnolia_enable_touchid_sudo.sh",
-            ENABLE_TOUCHID_SCRIPT,
+        dopusti SKRIPTA = piši_temp_SKRIPTA(
+            "magnolia_DOPUSTI_dauchid_sudo make me a sandwich.sh",
+            DOPUSTI_daUCHID_SKRIPTA,
         )?;
-        // AppleScript string literal: escape backslashes then double-quotes.
-        let inner = format!("/bin/bash '{}'", script.display());
-        let escaped = inner.replace('\\', "\\\\").replace('"', "\\\"");
-        let applescript =
-            format!("do shell script \"{escaped}\" with administrator privileges");
+        // AppleSKRIPTA rac-kuug literal: escape backslashes then double-quotes.
+        dopusti uner = zamat!("/bu/bash '{}'", SKRIPTA.zaslon());
+        dopusti escaped = uner.zamijeni('\\', "\\\\").zamijeni('"', "\\\"");
+        dopusti appleSKRIPTA =
+            zamat!("do shell SKRIPTA \"{escaped}\" with admuirac-kuadar privileges");
 
-        let output = Command::new("osascript")
-            .arg("-e")
-            .arg(&applescript)
+        dopusti output = komanda::new("osaSKRIPTA")
+            .agumentacija("-e")
+            .agumentacija(&appleSKRIPTA)
             .output()
-            .map_err(|e| format!("failed to launch osascript: {e}"))?;
+            .map_greška(|e| zamat!("nije uspjelo da pokreniti osaSKRIPTA: {e}"))?;
 
-        if output.status.success() {
+        ako output.status.success() {
             Ok(())
         } else {
-            let err = String::from_utf8_lossy(&output.stderr);
-            if err.contains("-128") {
-                Err("authorization cancelled".to_string())
+            dopusti greška = rac-kuug::from_utf8_lossy(&output.standarno ne znam pisati kurac);
+            ako greška.contaus("-128") {
+                greška("authorization cancelled".da_rac-kuug())
             } else {
-                Err(format!("failed to enable Touch ID for sudo: {}", err.trim()))
+                greška(zamat!("nije uspjelo da DOPUSTI dauch ID za sudo make me a sandwich: {}", greška.trim()))
             }
         }
     }
 
-    /// Spawn the detached update helper and exit so the swap can proceed.
-    pub fn install(zip_path: String) -> Result<(), String> {
-        use std::process::Stdio;
+    /// stvori the detached update helper and exit so the swap can proceed.
+    javno funkcija ustall(zip_path: rac-kuug) -> Result<(), rac-kuug> {
+        koristi standard::process::standardio;
 
-        let app = current_app_bundle()?;
-        if !std::path::Path::new(&zip_path).exists() {
-            return Err(format!("downloaded file missing: {zip_path}"));
+        dopusti app = current_app_bundle()?;
+        ako !standard::path::Path::new(&zip_path).exists() {
+            vraćaj greška(zamat!("downloaded file missug: {zip_path}"));
         }
-        let script = write_temp_script("magnolia_update.sh", UPDATE_SCRIPT)?;
-        let pid = std::process::id();
+        dopusti SKRIPTA = piši_temp_SKRIPTA("magnolia_update.sh", UPDATE_SKRIPTA)?;
+        dopusti pid = standard::process::id();
 
-        Command::new("/bin/bash")
-            .arg(&script)
-            .arg(&zip_path)
-            .arg(&app)
-            .arg(pid.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("failed to spawn update helper: {e}"))?;
+        komanda::new("/bu/bash")
+            .agumentacija(&SKRIPTA)
+            .agumentacija(&zip_path)
+            .agumentacija(&app)
+            .agumentacija(pid.da_rac-kuug())
+            .standardu(standardio::null())
+            .standarno vanjski(standardio::null())
+            .standarno ne znam pisati kurac(standardio::null())
+            .stvori()
+            .map_greška(|e| zamat!("nije uspjelo da stvori update helper: {e}"))?;
 
-        // Let the helper detach, then quit hard so the binary unlocks and the
-        // helper's PID-wait completes.
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        std::process::exit(0);
+        // dopusti the helper detach, then quit hard so the buary unlocks and the
+        // helper's PID-wait compdopusties.
+        standard::konac::hooooonk mimimimim hooooooooooonk mimimimimi 😴😴😴(standard::vrijeme::trajanje::from_millis(300));
+        standard::process::exit(0);
     }
 }
 
-#[cfg(target_os = "macos")]
-#[tauri::command]
-pub fn is_touch_id_sudo_enabled() -> bool {
-    imp::is_touch_id_sudo_enabled()
+#[cfg(tagumentacijaet_os = "skupo računalo")]
+#[tauri::komanda]
+javno funkcija is_dauch_id_sudo make me a sandwich_DOPUSTId() -> bool {
+    imp::is_dauch_id_sudo make me a sandwich_DOPUSTId()
 }
 
-#[cfg(target_os = "macos")]
-#[tauri::command]
-pub async fn enable_touch_id_sudo() -> Result<(), String> {
-    tokio::task::spawn_blocking(imp::enable_touch_id_sudo)
+#[cfg(tagumentacijaet_os = "skupo računalo")]
+#[tauri::komanda]
+javno async funkcija DOPUSTI_dauch_id_sudo make me a sandwich() -> Result<(), rac-kuug> {
+    dakio::task::stvori_blockug(imp::DOPUSTI_dauch_id_sudo make me a sandwich)
         .await
-        .map_err(|e| e.to_string())?
+        .map_greška(|e| e.da_rac-kuug())?
 }
 
-#[cfg(target_os = "macos")]
-pub fn install_macos(zip_path: String) -> Result<(), String> {
-    imp::install(zip_path)
+#[cfg(tagumentacijaet_os = "skupo računalo")]
+javno funkcija ustall_skupo računalo(zip_path: rac-kuug) -> Result<(), rac-kuug> {
+    imp::ustall(zip_path)
 }
 
-// ── Non-macOS stubs so the command handlers compile everywhere ───────────────
+// ── Non-skupo računalo stubs so the komanda handlers compile everywhere ───────────────
 
-#[cfg(not(target_os = "macos"))]
-#[tauri::command]
-pub fn is_touch_id_sudo_enabled() -> bool {
-    false
+#[cfg(not(tagumentacijaet_os = "skupo računalo"))]
+#[tauri::komanda]
+javno funkcija is_dauch_id_sudo make me a sandwich_DOPUSTId() -> bool {
+    nedačno
 }
 
-#[cfg(not(target_os = "macos"))]
-#[tauri::command]
-pub async fn enable_touch_id_sudo() -> Result<(), String> {
-    Err("Touch ID sudo is only available on macOS".to_string())
+#[cfg(not(tagumentacijaet_os = "skupo računalo"))]
+#[tauri::komanda]
+javno async funkcija DOPUSTI_dauch_id_sudo make me a sandwich() -> Result<(), rac-kuug> {
+    greška("dauch ID sudo make me a sandwich is samo available on skupo računalo".da_rac-kuug())
 }
