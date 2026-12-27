@@ -4,7 +4,7 @@
   import type { TitleState } from "../title/titleState.svelte";
   import type { TorrentResult } from "../types/search";
   import Button from "../ui/Button.svelte";
-  import { groupByMatch, isPack, type SourceSection } from "./sourceList";
+  import { bestMatch, groupByMatch, isPack, type SourceSection } from "./sourceList";
   import { sourceHeading } from "./sourceLabels";
   import SourceRow from "./SourceRow.svelte";
   import { sizePerEpisode } from "./sourceSize";
@@ -15,7 +15,7 @@
     results: TorrentResult[];
     /** those over the size limit */
     larger: TorrentResult[];
-    /** puts the first result on show, which only makes sense while they are sorted by match */
+    /** puts the best result on show, which only makes sense while they are sorted by match */
     showBest: boolean;
     lastUsedTorrent: string;
     /** how many episodes the pick is to download, 0 when it is to play one */
@@ -35,11 +35,7 @@
   const isMovie = $derived(title.mediaType === "movie");
   const backdrop = $derived((title.details ?? title.media).backdrop_path);
   const sections = $derived(groupByMatch(results, larger, isMovie, downloadCount > 1));
-  const best = $derived(showBest && isFitting(sections[0]) ? sections[0]?.items[0] : undefined);
-
-  function isFitting(section: SourceSection | undefined): boolean {
-    return section?.id !== "mismatch" && section?.id !== "larger";
-  }
+  const best = $derived(showBest ? bestMatch(sections, downloadCount > 1) : undefined);
 
   /** only what is wanted gets downloaded from a pack, so its whole size says little */
   function episodeSize(result: TorrentResult): number | null {
@@ -88,7 +84,7 @@
             {folded ? `Show ${rows.length}` : "Hide"}
           </Button>
         </div>
-      {:else if (position > 0 || !best) && !(isMovie && id === "exact")}
+      {:else if (position > 0 || !best || !items.includes(best)) && !(isMovie && id === "exact")}
         <div class="source-section-heading">{heading}</div>
       {/if}
       {#if !folded}

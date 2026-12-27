@@ -52,6 +52,9 @@ export class TitleState {
     const lists = this.seasonNumbers.map((season) => [season, listEpisodes(season, this.seasons, this.groups)] as const);
     return new Map<number, ListedEpisode[]>(lists);
   });
+  readonly airedEpisodes = $derived.by(() =>
+    [...this.episodesBySeason.values()].flat().filter(({ episode }) => hasAired(episode)),
+  );
   /** the ones that can be played right now, which are only the downloaded ones while offline */
   readonly playableBySeason = $derived.by(() => {
     if (!connection.offline) return this.episodesBySeason;
@@ -62,8 +65,7 @@ export class TitleState {
   });
   /** how many episodes are out, but can't be played without a connection */
   readonly unreachableCount = $derived.by(() => {
-    const aired = [...this.episodesBySeason.values()].flat().filter(({ episode }) => hasAired(episode));
-    return aired.length - [...this.playableBySeason.values()].flat().length;
+    return this.airedEpisodes.length - [...this.playableBySeason.values()].flat().length;
   });
   /** whether anything of it can be played */
   readonly playable = $derived.by(

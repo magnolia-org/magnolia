@@ -71,7 +71,22 @@
   ]);
   const tab = $derived(view.tab ?? tabs[0]!.id);
 
+  /** episodes of any season that are neither downloaded nor on their way */
+  const notDownloaded = $derived(
+    title.airedEpisodes.filter(({ season, number }) => !downloads.find(media.id, "tv", season, number)),
+  );
+  const canDownloadShow = $derived(!connection.offline && title.seasonsLoaded && notDownloaded.length > 0);
+
   const menuItems = $derived<MenuItem[]>([
+    ...(canDownloadShow
+      ? [
+          {
+            label: notDownloaded.length < title.airedEpisodes.length ? "Download the rest" : "Download series",
+            icon: "ri-download-2-line",
+            run: () => downloadEpisodes(notDownloaded),
+          },
+        ]
+      : []),
     { label: "Manage torrents", icon: "ri-folder-download-line", run: () => (openManager = "torrents") },
     ...(connection.offline
       ? []

@@ -26,6 +26,8 @@ export const SORT_OPTIONS: { id: SortId; label: string; icon: string }[] = [
 
 const RESOLUTIONS: Resolution[] = ["8K", "4K", "1440p", "1080p", "720p", "SD"];
 
+const HEALTHY_SEEDS = 10;
+
 const SORTERS: Record<SortId, (a: TorrentResult, b: TorrentResult) => number> = {
   best: (a, b) => b.relevance - a.relevance,
   seeds: (a, b) => b.seeds - a.seeds || b.relevance - a.relevance,
@@ -89,6 +91,26 @@ export function groupByMatch(
     { id: "larger" as const, title: "Larger ones", items: larger },
     section("mismatch", isMovie ? "Probably not this movie" : "Other episodes and seasons"),
   ].filter(({ items }) => items.length > 0);
+}
+
+/**
+ * the one to recommend, if anything fits. when several episodes are wanted a pack saves picking each of them,
+ * so it wins over better single episodes, but only a solid one
+ */
+export function bestMatch(sections: SourceSection[], wantsSeveral: boolean): TorrentResult | undefined {
+  const itemsOf = (id: SourceSection["id"]) => sections.find((section) => section.id === id)?.items ?? [];
+  const packs = itemsOf("pack");
+  const solidPack = wantsSeveral ? mostRelevant(packs.filter(isSolid)) : undefined;
+  return solidPack ?? mostRelevant([...packs, ...itemsOf("exact")]) ?? mostRelevant(itemsOf("unknown"));
+}
+
+/** enough seeders to arrive in good time, and a known picture quality */
+function isSolid({ seeds, resolution }: TorrentResult): boolean {
+  return seeds >= HEALTHY_SEEDS && Boolean(resolution);
+}
+
+function mostRelevant(results: TorrentResult[]): TorrentResult | undefined {
+  return results.toSorted(SORTERS.best)[0];
 }
 
 function topRelevance({ items }: SourceSection): number {
