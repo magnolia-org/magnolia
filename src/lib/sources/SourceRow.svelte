@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getImageUrl } from "../api/tmdb";
   import type { TorrentResult } from "../types/search";
+  import { formatBytes } from "../utils/format";
   import { confirmFace } from "./confirmFace";
   import QualityPlate from "./QualityPlate.svelte";
   import Seeders from "./Seeders.svelte";
@@ -16,18 +17,20 @@
     best?: boolean;
     lastUsed: boolean;
     downloading: boolean;
+    /** bytes for each episode of a pack, shown in place of its whole size */
+    episodeSize: number | null;
     /** the backdrop for the best match, episode pictures for a pack */
     art: string[];
     onselect: () => void;
   }
 
-  let { result, heading, isMovie, best = false, lastUsed, downloading, art, onselect }: Props = $props();
+  let { result, heading, isMovie, best = false, lastUsed, downloading, episodeSize, art, onselect }: Props = $props();
 
   const compact = $derived(!best && !isMovie && !isPack(result));
   const plateSize = $derived(best ? "large" : compact ? "small" : "medium");
   const marks = $derived([...sourceMarks(result), ...(lastUsed ? ["Last used"] : [])]);
   const face = $derived(confirmFace(downloading));
-  const [amount, unit] = $derived(result.size.split(" "));
+  const [amount, unit] = $derived((episodeSize ? formatBytes(episodeSize) : result.size).split(" "));
 </script>
 
 <button
@@ -57,7 +60,10 @@
     </span>
     {#if !compact}<span class="source-name">{result.title}</span>{/if}
   </span>
-  <span class="source-size"><strong>{amount}</strong> {unit}</span>
+  <span class="source-size">
+    <span><strong>{amount}</strong> {unit}</span>
+    {#if episodeSize}<small>an episode</small>{/if}
+  </span>
   <Seeders seeds={result.seeds} />
   {#if best}
     <!-- looks like a button, but the whole row is one -->

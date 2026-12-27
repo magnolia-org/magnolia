@@ -1,6 +1,7 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import { getImageUrl } from "../api/tmdb";
+  import { connection } from "../offline/connection.svelte";
   import type { Download } from "../types/downloads";
   import Button from "../ui/Button.svelte";
   import ConfirmButton from "../ui/ConfirmButton.svelte";
@@ -9,7 +10,7 @@
   import DownloadControl from "./DownloadControl.svelte";
   import DownloadedEpisode from "./DownloadedEpisode.svelte";
   import type { DownloadGroup } from "./downloadGroups";
-  import { describeDownloads, hasFailed } from "./downloadLabel";
+  import { describeDownloads, describeUnsourced, hasFailed } from "./downloadLabel";
   import { downloads } from "./downloadStore.svelte";
   import "../../styles/downloads/download-card.css";
 
@@ -19,18 +20,20 @@
     color: string | undefined;
     onopen: () => void;
     onplay: (download: Download) => void;
+    /** lets the user pick a source for the episodes without one */
+    onchoose: () => void;
   }
 
-  let { group, color, onopen, onplay }: Props = $props();
+  let { group, color, onopen, onplay, onchoose }: Props = $props();
 
   const SLIDE_MS = 200;
 
   let expanded = $state(false);
 
-  const { media, finished, unfinished, size, downloaded, totalSize } = $derived(group);
+  const { media, finished, unfinished, unsourced, size, downloaded, totalSize } = $derived(group);
   const name = $derived(mediaTitle(media));
   const isMovie = $derived(group.mediaType === "movie");
-  const everything = $derived([...unfinished, ...finished]);
+  const everything = $derived([...unfinished, ...finished, ...unsourced]);
   const sizeLabel = $derived.by(() => {
     if (unfinished.length > 0 && totalSize !== null) return formatBytesOf(downloaded, totalSize);
     return finished.length > 0 ? formatBytes(size) : "";
@@ -67,7 +70,11 @@
       {#if unfinished.length > 0}
         <small class={{ failed: hasFailed(unfinished) }}>{describeDownloads(group)}</small>
       {/if}
+      {#if unsourced.length > 0}<small>{describeUnsourced(unsourced)}</small>{/if}
     </button>
+    {#if unsourced.length > 0 && !connection.offline}
+      <Button size="small" onclick={onchoose}>Choose</Button>
+    {/if}
     {#if !isMovie && unfinished.length > 0}{@render episodesToggle()}{/if}
     <ConfirmButton label="Delete {name}" question="Delete?" onconfirm={() => downloads.remove(everything)} />
     {#if unfinished.length > 0}

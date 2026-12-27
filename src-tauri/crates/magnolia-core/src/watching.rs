@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use crate::downloads::download_id;
 use crate::watch_history::WatchHistoryItem;
 use crate::watch_progress::ProgressUpdate;
 use crate::watch_state::{self, ProgressEntry, ResumeTarget, SeasonInfo, WatchHistoryEntry};
@@ -21,7 +22,21 @@ impl Core {
             update.season = Some(first.0);
             update.episode = Some(first.1);
         }
+        let id = download_id(
+            update.media_id,
+            &update.media_type,
+            update.season.unwrap_or_default(),
+            update.episode.unwrap_or_default(),
+        );
+        let was_watched = self.watch_progress.is_watched(&id);
         let entry = self.watch_progress.record(&update)?;
+        // only when that changes, so watching the credits doesn't undo what the user decided since
+        let is_watched = self.watch_progress.is_watched(&id);
+        if is_watched != was_watched {
+            let settings = self.settings.get();
+            let next_wanted = is_watched && settings.keep_next_episodes > 0 && update.media_type == "tv";
+            self.downloads.set_watched(&id, is_watched && settings.delete_watched, next_wanted);
+        }
         if group.len() > 1 {
             self.watch_progress
                 .mirror_episode(update.media_id, &update.media_type, group[0], &group);

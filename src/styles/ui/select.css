@@ -42,6 +42,11 @@
   border-radius: 10px;
 }
 
+/* keeps the hints below each other, with room for the check mark */
+.menu-row[role="option"] > small:last-child {
+  margin-right: 30px;
+}
+
 :is(.select-trigger, .menu-row) img {
   width: 21px;
   height: 14px;

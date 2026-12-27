@@ -66,6 +66,10 @@ button.setting-row:hover {
   border-radius: 0 0 14px 14px;
 }
 
+.setting-row:only-child {
+  border-radius: 14px;
+}
+
 .setting-row + .setting-row::before {
   content: "";
   position: absolute;
@@ -83,6 +87,11 @@ button.setting-row:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.setting-row.danger,
+.setting-row.danger > i:first-child {
+  color: var(--bad);
 }
 
 .setting-row small {

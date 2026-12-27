@@ -69,8 +69,9 @@ export function getSavedSelection(showId: number, season: number, episode: numbe
   return invoke<EpisodeTorrent | null>("get_saved_selection", { showId, season, episode });
 }
 
-export function saveSelection(showId: number, season: number, episode: number, magnetLink: string, fileIndex: number) {
-  return invoke<void>("save_torrent_selection", { showId, season, episode, magnetLink, fileIndex });
+export function saveSelection(showId: number, season: number, episode: number, magnetLink: string, file: MediaFile) {
+  const { index: fileIndex, size } = file;
+  return invoke<void>("save_torrent_selection", { showId, season, episode, magnetLink, fileIndex, size });
 }
 
 export function getTorrentFiles(
@@ -159,6 +160,16 @@ export function resumeDownloads(ids: string[]) {
 
 export function removeDownloads(ids: string[]) {
   return invoke<void>("remove_downloads", { ids });
+}
+
+/** watched ones that were to be deleted stay */
+export function keepDownloads(ids: string[]) {
+  return invoke<void>("keep_downloads", { ids });
+}
+
+/** the episodes after these have been asked for */
+export function forgetNextEpisodes(ids: string[]) {
+  return invoke<void>("forget_next_episodes", { ids });
 }
 
 /** holds every download while offline */

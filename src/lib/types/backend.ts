@@ -66,6 +66,12 @@ export interface Settings {
   hide_recommendations: boolean;
   /** only show and play what is downloaded, and pause downloads */
   offline_mode: boolean;
+  /** how large downloads may be, by the hour */
+  download_size: "any" | "medium" | "small";
+  /** delete a download once it was watched */
+  delete_watched: boolean;
+  /** how many episodes to download after one that was watched, 0 for none */
+  keep_next_episodes: number;
   check_for_updates: boolean;
   hide_chapter_markers: boolean;
   /** empty for none */

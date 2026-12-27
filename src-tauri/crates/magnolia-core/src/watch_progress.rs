@@ -63,6 +63,13 @@ impl WatchProgressManager {
         self.file.read(|saved| ProgressEntry::from_value(saved.progress.get(&progress_key(media_id, media_type))?))
     }
 
+    /// by the `episode_key` of an episode or the `progress_key` of a movie.
+    pub fn is_watched(&self, key: &str) -> bool {
+        self.file
+            .read(|saved| ProgressEntry::from_value(saved.progress.get(key)?))
+            .is_some_and(|entry| entry.is_watched())
+    }
+
     /// saves a player position under the title key and, for episodes, the episode
     /// key too. returns none when the player has no usable position yet.
     pub fn record(&self, update: &ProgressUpdate) -> Option<ProgressEntry> {

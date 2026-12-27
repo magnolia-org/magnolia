@@ -1,0 +1,8 @@
+/* never scrolls, since that would cut off the list that opens out of it */
+.download-options > .popover > .popover-popup {
+  max-height: none;
+  padding: 12px;
+  overflow: visible;
+  border-radius: 22px;
+  background: #131313;
+}

@@ -61,8 +61,10 @@ pub fn save_torrent_selection(
     episode: u32,
     magnet_link: String,
     file_index: usize,
+    size: u64,
 ) {
-    let torrent = EpisodeTorrent { magnet_link, file_index };
+    let size = Some(size).filter(|size| *size > 0);
+    let torrent = EpisodeTorrent { magnet_link, file_index, size };
     core.selections.save(show_id, [Selection { season, episode, torrent }]);
 }
 

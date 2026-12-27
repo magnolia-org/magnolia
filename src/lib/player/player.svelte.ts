@@ -40,7 +40,7 @@ export class Player {
   readonly prompts: ChapterPrompts;
   readonly stream = new StreamMonitor((error) => this.#failStream(error));
   readonly controls = new ControlsVisibility(
-    () => !this.video.playing || this.scrubbing || this.panel !== null,
+    () => !this.video.playing || this.scrubbing || this.panel !== null || this.prompts.held,
   );
 
   panel = $state<PanelId | null>(null);
@@ -118,6 +118,11 @@ export class Player {
   /** returns to the panel this one was opened from, or closes it */
   leavePanel() {
     this.panel = (this.panel && PARENT_PANELS[this.panel]) ?? null;
+  }
+
+  /** the prompt comes back with the controls after its time is up */
+  get promptVisible(): boolean {
+    return this.prompts.countingDown || this.controls.visible;
   }
 
   playNext() {

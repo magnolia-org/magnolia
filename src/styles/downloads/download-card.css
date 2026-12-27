@@ -108,6 +108,16 @@
   margin: 0 3px;
 }
 
+/* it lies on the artwork */
+.download-card-main > .ui-button:not(.bare, .main, .danger) {
+  margin-right: 6px;
+  background: #333;
+}
+
+.download-card-main > .ui-button:not(.bare, .main, .danger):hover {
+  background: #404040;
+}
+
 .download-card-main > .ui-button.main {
   width: 38px;
   height: 38px;
@@ -163,7 +173,23 @@
   color: #fff;
 }
 
+.downloaded-episode.watched strong,
+.downloaded-episode button:disabled strong {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.downloaded-episode button:disabled {
+  cursor: default;
+}
+
 .downloaded-episode small {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   font-size: 13px;
   color: var(--text-dim);
+}
+
+.downloaded-episode small i {
+  font-size: 18px;
 }

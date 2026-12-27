@@ -141,6 +141,11 @@
   color: var(--text-dim);
 }
 
+.source-size small {
+  display: block;
+  font-size: 12px;
+}
+
 .source-size strong {
   font-size: 16px;
   font-weight: 600;
@@ -232,6 +237,12 @@
 
 .source-row.best > .source-size {
   font-size: 15px;
+}
+
+.source-row.best > .source-size:has(small) {
+  display: grid;
+  align-content: center;
+  line-height: 1.3;
 }
 
 .source-row.best > :is(.source-size, .seeders) strong {

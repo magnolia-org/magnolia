@@ -129,6 +129,8 @@
     const next = navigation.takeIntent();
     if (next?.kind === "changeSource") {
       play({ season: next.season ?? 0, episode: next.episode ?? 0 }, { changeSource: true });
+    } else if (next?.kind === "download") {
+      download(next.episodes);
     } else if (next?.kind === "play") {
       const target = await title.findResumeTarget(next.progress).catch(() => null);
       play(isMovie ? MOVIE_TARGET : resumeEpisode(target));

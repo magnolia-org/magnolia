@@ -53,6 +53,18 @@ pub async fn remove_downloads(core: CoreState<'_>, ids: Vec<String>) -> Result<(
     Ok(())
 }
 
+/// watched ones that were to be deleted stay.
+#[tauri::command(async)]
+pub fn keep_downloads(core: CoreState<'_>, ids: Vec<String>) {
+    core.downloads.keep(&ids);
+}
+
+/// the page has asked for the episodes after these.
+#[tauri::command(async)]
+pub fn forget_next_episodes(core: CoreState<'_>, ids: Vec<String>) {
+    core.downloads.forget_next(&ids);
+}
+
 /// holds every download while there is no connection, or the user doesn't want to use it.
 #[tauri::command(async)]
 pub fn set_offline(core: CoreState<'_>, offline: bool) {

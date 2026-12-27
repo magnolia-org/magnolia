@@ -7,11 +7,14 @@
   import { groupByMatch, isPack, type SourceSection } from "./sourceList";
   import { sourceHeading } from "./sourceLabels";
   import SourceRow from "./SourceRow.svelte";
+  import { sizePerEpisode } from "./sourceSize";
 
   interface Props {
     title: TitleState;
     target: EpisodeTarget;
     results: TorrentResult[];
+    /** those over the size limit */
+    larger: TorrentResult[];
     /** puts the first result on show, which only makes sense while they are sorted by match */
     showBest: boolean;
     lastUsedTorrent: string;
@@ -20,7 +23,7 @@
     onselect: (result: TorrentResult) => void;
   }
 
-  let { title, target, results, showBest, lastUsedTorrent, downloadCount, onselect }: Props = $props();
+  let { title, target, results, larger, showBest, lastUsedTorrent, downloadCount, onselect }: Props = $props();
 
   const FIRST_ROWS = 25;
   const MORE_ROWS = 50;
@@ -31,8 +34,17 @@
 
   const isMovie = $derived(title.mediaType === "movie");
   const backdrop = $derived((title.details ?? title.media).backdrop_path);
-  const sections = $derived(groupByMatch(results, isMovie, downloadCount > 1));
-  const best = $derived(showBest && sections[0]?.id !== "mismatch" ? sections[0]?.items[0] : undefined);
+  const sections = $derived(groupByMatch(results, larger, isMovie, downloadCount > 1));
+  const best = $derived(showBest && isFitting(sections[0]) ? sections[0]?.items[0] : undefined);
+
+  function isFitting(section: SourceSection | undefined): boolean {
+    return section?.id !== "mismatch" && section?.id !== "larger";
+  }
+
+  /** only what is wanted gets downloaded from a pack, so its whole size says little */
+  function episodeSize(result: TorrentResult): number | null {
+    return downloadCount > 0 && !isMovie && isPack(result) ? sizePerEpisode(result, title, target) : null;
+  }
 
   function pictures(result: TorrentResult): string[] {
     if (isMovie || !isPack(result)) return [];
@@ -55,6 +67,7 @@
     best={isBest}
     lastUsed={result.title === lastUsedTorrent}
     downloading={downloadCount > 0}
+    episodeSize={episodeSize(result)}
     art={isBest ? (backdrop ? [backdrop] : []) : pictures(result)}
     onselect={() => onselect(result)}
   />

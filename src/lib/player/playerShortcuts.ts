@@ -82,6 +82,8 @@ export function handlePlayerKey(event: KeyboardEvent, player: Player, flash: Sho
 
   if (key === "enter") {
     if (player.panel || event.repeat) return;
+    // a prompt that left must not act on a key pressed for something else
+    if (!player.promptVisible) return;
     if (player.prompts.nextEpisode) player.playNext();
     else if (player.prompts.skippable) player.prompts.skip();
     return;

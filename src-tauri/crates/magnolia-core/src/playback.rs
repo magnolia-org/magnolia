@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::downloads::{download_id, Download};
+use crate::downloads::{download_id, Download, DownloadState};
 use crate::extensions::debrid::DebridTorrent;
 use crate::extensions::LoadedExtension;
 use crate::files::{self, MediaFile};
@@ -53,6 +53,8 @@ fn select(season: u32, episode: u32, magnet_link: &str, file: &MediaFile) -> Sel
     let torrent = EpisodeTorrent {
         magnet_link: magnet_link.to_string(),
         file_index: file.index,
+        // debrid services may not know it
+        size: Some(file.size).filter(|size| *size > 0),
     };
     Selection { season, episode, torrent }
 }
@@ -250,7 +252,8 @@ impl Core {
     fn find_download(&self, media_id: u32, media_type: &str, season: Option<u32>, episode: Option<u32>) -> Option<Download> {
         let (season, episode) = tracking_slot(media_type, season, episode);
         let (season, episode) = self.episode_group(media_id, media_type, season, episode)[0];
-        self.downloads.find(&download_id(media_id, media_type, season, episode))
+        let download = self.downloads.find(&download_id(media_id, media_type, season, episode))?;
+        (download.state != DownloadState::Unsourced).then_some(download)
     }
 
     /// the file an episode (or movie) plays from: its download, or else the torrent picked for it.
@@ -262,7 +265,7 @@ impl Core {
         episode: Option<u32>,
     ) -> Option<EpisodeTorrent> {
         if let Some(download) = self.find_download(media_id, media_type, season, episode) {
-            return Some(EpisodeTorrent { magnet_link: download.magnet_link, file_index: download.file_index });
+            return Some(EpisodeTorrent { magnet_link: download.magnet_link, file_index: download.file_index, size: None });
         }
         let (season, episode) = tracking_slot(media_type, season, episode);
         self.selections.get(media_id, season, episode)

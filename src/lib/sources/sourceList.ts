@@ -11,7 +11,7 @@ export interface SourceFilters {
 }
 
 export interface SourceSection {
-  id: "exact" | "pack" | "unknown" | "mismatch";
+  id: "exact" | "pack" | "unknown" | "larger" | "mismatch";
   title: string;
   items: TorrentResult[];
 }
@@ -65,8 +65,16 @@ export function filterAndSort(results: TorrentResult[], filters: SourceFilters, 
     .sort(SORTERS[sort]);
 }
 
-/** groups sorted results by how well they fit, best group first. packs go first when several episodes are wanted */
-export function groupByMatch(results: TorrentResult[], isMovie: boolean, wantsSeveral: boolean): SourceSection[] {
+/**
+ * groups sorted results by how well they fit, best group first. packs go first when several episodes are wanted.
+ * `larger` are those over the size limit
+ */
+export function groupByMatch(
+  results: TorrentResult[],
+  larger: TorrentResult[],
+  isMovie: boolean,
+  wantsSeveral: boolean,
+): SourceSection[] {
   const section = (id: SourceSection["id"], title: string): SourceSection => ({
     id,
     title,
@@ -78,6 +86,7 @@ export function groupByMatch(results: TorrentResult[], isMovie: boolean, wantsSe
   return [
     ...matches,
     section("unknown", "Other results"),
+    { id: "larger" as const, title: "Larger ones", items: larger },
     section("mismatch", isMovie ? "Probably not this movie" : "Other episodes and seasons"),
   ].filter(({ items }) => items.length > 0);
 }

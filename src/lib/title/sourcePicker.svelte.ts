@@ -81,10 +81,10 @@ export class SourcePicker {
     await this.#openSearch();
   }
 
-  /** downloads what has a saved source, then lets the user pick one for what is left */
-  async download(targets: EpisodeTarget[]) {
+  /** downloads what has a saved source that isn't too large, then lets the user pick one for what is left */
+  async download(targets: EpisodeTarget[], pickedMagnet: string | null = null) {
     try {
-      this.toDownload = await requestDownload(this.#title, targets);
+      this.toDownload = await requestDownload(this.#title, targets, { pickedMagnet });
     } catch (error) {
       this.#fail("Couldn't download", "The download couldn't be started.", error);
       return;
@@ -155,7 +155,7 @@ export class SourcePicker {
     const { magnetLink, handleId } = fileDialog;
     try {
       for (const { file, season, episode } of assignments) {
-        await saveSelection(this.#title.media.id, season, episode, magnetLink, file.index);
+        await saveSelection(this.#title.media.id, season, episode, magnetLink, file);
       }
     } catch (error) {
       this.#fail("Couldn't save", "Your file assignments couldn't be saved.", error);
@@ -177,7 +177,7 @@ export class SourcePicker {
 
   /** a pick often covers several episodes, so all that are wanted are asked for again */
   #use(source: PlaybackSource) {
-    if (this.toDownload.length > 0) this.download(this.toDownload);
+    if (this.toDownload.length > 0) this.download(this.toDownload, source.magnetLink);
     else this.#startPlayback(source);
   }
 

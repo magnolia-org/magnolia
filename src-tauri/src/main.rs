@@ -28,9 +28,11 @@ fn main() {
         .setup(set_up)
         .invoke_handler(tauri::generate_handler![
             commands::downloads::complete_saved_images,
+            commands::downloads::forget_next_episodes,
             commands::downloads::get_downloads,
             commands::downloads::get_saved_title,
             commands::downloads::get_unsaved_titles,
+            commands::downloads::keep_downloads,
             commands::downloads::pause_downloads,
             commands::downloads::remove_downloads,
             commands::downloads::resume_downloads,

@@ -243,7 +243,13 @@ pub fn initial_timestamp(entry: Option<&ProgressEntry>, is_movie: bool, season: 
 
 pub fn is_ending_chapter(title: &str) -> bool {
     let t = title.to_lowercase();
-    t.contains("ending") || (t.contains("credits") && !t.contains("opening")) || t == "end"
+    t.contains("ending")
+        || t.contains("outro")
+        || (t.contains("credits") && !t.contains("opening"))
+        || t == "end"
+        || t == "ed"
+        // what anime releases call it. only in capitals, since ed is also a name
+        || title.split(|c: char| !c.is_alphanumeric()).any(|word| matches!(word, "ED" | "ED1" | "ED2"))
 }
 
 pub fn is_skippable_chapter(title: &str) -> bool {
@@ -440,6 +446,9 @@ mod tests {
         assert!(is_ending_chapter("End Credits"));
         assert!(!is_ending_chapter("Opening Credits"));
         assert!(is_ending_chapter("END"));
+        assert!(is_ending_chapter("Outro"));
+        assert!(is_ending_chapter("ED1 - Song"));
+        assert!(!is_ending_chapter("Ed Returns"));
         assert!(is_skippable_chapter("Opening"));
         assert!(is_skippable_chapter("Recap"));
         assert!(!is_skippable_chapter("Part A"));

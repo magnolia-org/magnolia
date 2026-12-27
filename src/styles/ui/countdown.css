@@ -1,0 +1,21 @@
+.ui-countdown {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 2.5;
+  rotate: -90deg;
+}
+
+.ui-countdown circle:last-child {
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  animation: ui-countdown var(--duration) linear forwards;
+}
+
+@keyframes ui-countdown {
+  to {
+    stroke-dashoffset: 100;
+  }
+}

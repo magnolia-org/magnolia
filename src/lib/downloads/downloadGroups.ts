@@ -1,15 +1,19 @@
 import type { Download } from "../types/downloads";
 import type { MediaItem, MediaType } from "../types/tmdb";
 import { titleKey } from "../utils/episodeKeys";
+import { isUnfinished } from "./downloadStore.svelte";
 
 /** all downloads of one movie or show, in episode order */
 export interface DownloadGroup {
   key: string;
   media: MediaItem;
   mediaType: MediaType;
+  /** what is there or on its way */
   all: Download[];
   finished: Download[];
   unfinished: Download[];
+  /** next episodes that can't be downloaded until the user picks a source */
+  unsourced: Download[];
   /** bytes of the finished ones */
   size: number;
   /** bytes that are there, also of unfinished ones */
@@ -35,21 +39,23 @@ export function groupByTitle(downloads: Download[]): DownloadGroup[] {
 function createGroup(key: string, items: Download[]): DownloadGroup {
   const { media, media_id, media_type } = items[0]!;
   const inOrder = [...items].sort((a, b) => a.season - b.season || a.episode - b.episode);
+  const all = inOrder.filter(({ state }) => state !== "unsourced");
   const finished = inOrder.filter(({ state }) => state === "done");
   return {
     key,
     media: { ...media, id: media_id, media_type },
     mediaType: media_type,
-    all: inOrder,
+    all,
     finished,
-    unfinished: inOrder.filter(({ state }) => state !== "done"),
+    unfinished: all.filter(isUnfinished),
+    unsourced: inOrder.filter(({ state }) => state === "unsourced"),
     size: sumSizes(finished),
-    downloaded: items.reduce((sum, { downloaded }) => sum + downloaded, 0),
-    totalSize: items.every(({ size }) => size > 0) ? sumSizes(items) : null,
+    downloaded: all.reduce((sum, { downloaded }) => sum + downloaded, 0),
+    totalSize: all.every(({ size }) => size > 0) ? sumSizes(all) : null,
   };
 }
 
-function sumSizes(items: Download[]): number {
+export function sumSizes(items: Download[]): number {
   return items.reduce((sum, { size }) => sum + size, 0);
 }
 

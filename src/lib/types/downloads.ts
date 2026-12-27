@@ -1,7 +1,7 @@
 import type { ChosenLogo, MediaDetails, MediaItem, MediaType, SeasonDetails } from "./tmdb";
 
-/** a queued download is either downloading or waiting for its turn */
-export type DownloadState = "queued" | "paused" | "failed" | "done";
+/** a queued download is either downloading or waiting for its turn, an unsourced one needs a torrent picked first */
+export type DownloadState = "queued" | "paused" | "failed" | "done" | "unsourced";
 
 /** a movie or episode that is, or will be, on this computer. movies are season 0, episode 0 */
 export interface Download {
@@ -23,12 +23,18 @@ export interface Download {
   speed: number;
   /** null when it doesn't come from a torrent */
   peers: number | null;
+  /** it was watched, so it goes unless the user wants to keep it */
+  to_delete: boolean;
+  /** it was watched, and the episodes after it are still to be downloaded */
+  next_wanted: boolean;
 }
 
 export interface EpisodeToDownload {
   season: number;
   episode: number;
   name: string | null;
+  /** the most bytes its file may have, null for any size */
+  max_size: number | null;
 }
 
 export interface DownloadRequest {
@@ -36,6 +42,10 @@ export interface DownloadRequest {
   mediaId: number;
   mediaType: MediaType;
   episodes: EpisodeToDownload[];
+  /** a torrent just picked for this, which may be larger than the limit */
+  pickedMagnet: string | null;
+  /** lists the episodes without a torrent too, for the user to pick one later */
+  listMissing: boolean;
 }
 
 /** what is kept to show a downloaded title offline */

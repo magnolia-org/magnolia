@@ -48,12 +48,12 @@ impl DownloadQueue {
         }
     }
 
-    /// leaves out what is there already. a failed one starts over from its new source.
+    /// leaves out what is there already. one that failed or had no source starts over from its new one.
     pub fn add(&self, downloads: Vec<Download>) {
         self.change(|all| {
             for download in downloads {
                 match all.iter_mut().find(|other| other.id == download.id) {
-                    Some(known) if known.state == DownloadState::Failed => *known = download,
+                    Some(known) if !known.is_under_way() => *known = download,
                     Some(known) if known.state == DownloadState::Paused => known.state = DownloadState::Queued,
                     Some(_) => {}
                     None => all.push(download),
@@ -72,11 +72,26 @@ impl DownloadQueue {
 
     pub fn resume(&self, ids: &[String]) {
         self.change_each(ids, |download| {
-            if !download.is_done() {
+            if matches!(download.state, DownloadState::Paused | DownloadState::Failed) {
                 download.state = DownloadState::Queued;
                 download.error = None;
             }
         });
+    }
+
+    pub fn set_watched(&self, id: &str, to_delete: bool, next_wanted: bool) {
+        self.change_one(id, |download| {
+            download.to_delete = to_delete;
+            download.next_wanted = next_wanted;
+        });
+    }
+
+    pub fn keep(&self, ids: &[String]) {
+        self.change_each(ids, |download| download.to_delete = false);
+    }
+
+    pub fn forget_next(&self, ids: &[String]) {
+        self.change_each(ids, |download| download.next_wanted = false);
     }
 
     pub fn remove(&self, ids: &[String]) -> Vec<Download> {
@@ -162,6 +177,8 @@ pub(super) mod tests {
             downloaded: 0,
             file: None,
             original_name: None,
+            to_delete: false,
+            next_wanted: false,
         }
     }
 

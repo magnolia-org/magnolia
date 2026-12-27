@@ -29,10 +29,12 @@ function createWatchProgressStore() {
     });
   }
 
-  init();
+  const loaded = init();
 
   return {
     subscribe,
+    /** resolves once the saved progress is there */
+    loaded,
 
     async recordProgress(update: WatchProgressUpdate) {
       try {

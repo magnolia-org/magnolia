@@ -41,3 +41,8 @@
   font-size: 13px;
   color: var(--text-dim);
 }
+
+.ui-toast .ui-countdown {
+  width: 16px;
+  height: 16px;
+}

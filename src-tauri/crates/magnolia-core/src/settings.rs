@@ -20,6 +20,12 @@ pub struct Settings {
     pub hide_recommendations: bool,
     /// only show and play what is downloaded, and pause downloads
     pub offline_mode: bool,
+    /// how large downloads may be: "any", "medium" or "small"
+    pub download_size: String,
+    /// delete a download once it was watched
+    pub delete_watched: bool,
+    /// how many episodes to download after one that was watched, 0 for none
+    pub keep_next_episodes: u32,
     pub check_for_updates: bool,
     pub hide_chapter_markers: bool,
     /// empty for none
@@ -46,6 +52,9 @@ impl Default for Settings {
             autoplay_next_episode: true,
             hide_recommendations: false,
             offline_mode: false,
+            download_size: "any".to_string(),
+            delete_watched: false,
+            keep_next_episodes: 0,
             check_for_updates: true,
             hide_chapter_markers: false,
             subtitle_language: String::new(),

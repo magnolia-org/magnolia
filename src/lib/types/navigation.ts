@@ -1,3 +1,4 @@
+import type { EpisodeTarget } from "../title/playTarget";
 import type { TitleView } from "../title/titleView.svelte";
 import type { WatchProgressEntry } from "./backend";
 import type { MediaItem, MediaType } from "./tmdb";
@@ -5,7 +6,8 @@ import type { MediaItem, MediaType } from "./tmdb";
 /** something the title page does by itself once it has loaded */
 export type TitleIntent =
   | { kind: "play"; progress: WatchProgressEntry | null }
-  | { kind: "changeSource"; season: number | null; episode: number | null };
+  | { kind: "changeSource"; season: number | null; episode: number | null }
+  | { kind: "download"; episodes: EpisodeTarget[] };
 
 export interface OpenTitle {
   kind: "title";

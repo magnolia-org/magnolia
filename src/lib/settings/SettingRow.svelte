@@ -7,12 +7,14 @@
     label: string;
     /** makes the whole row a switch */
     checked?: boolean;
+    /** for what can't be undone */
+    danger?: boolean;
     onclick?: () => void;
     /** what the row shows or offers at its end */
     children?: Snippet;
   }
 
-  let { icon, label, checked, onclick, children }: Props = $props();
+  let { icon, label, checked, danger = false, onclick, children }: Props = $props();
 </script>
 
 {#snippet content()}
@@ -25,7 +27,7 @@
 {#if onclick}
   <button
     type="button"
-    class="setting-row"
+    class={["setting-row", { danger }]}
     role={checked === undefined ? undefined : "switch"}
     aria-checked={checked}
     {onclick}

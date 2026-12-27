@@ -7,6 +7,7 @@
   import { handleKeydown, handleMouseup } from "./lib/app/shortcuts";
   import BrowsePage from "./lib/browse/BrowsePage.svelte";
   import DownloadsDialog from "./lib/downloads/DownloadsDialog.svelte";
+  import WatchedToast from "./lib/downloads/WatchedToast.svelte";
   import ExtensionsDialog from "./lib/extensions/ExtensionsDialog.svelte";
   import HomePage from "./lib/home/HomePage.svelte";
   import BackOnlineToast from "./lib/offline/BackOnlineToast.svelte";
@@ -122,6 +123,7 @@
 
   <div class="toasts">
     <BackOnlineToast />
+    <WatchedToast />
     <UpdateToast />
   </div>
   <Tooltip />

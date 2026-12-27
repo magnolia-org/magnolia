@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import DownloadSizeSelect from "../downloads/DownloadSizeSelect.svelte";
+  import { averageLimit } from "../downloads/sizeLimit";
+  import { settings } from "../stores/settingsStore.svelte";
   import type { SourcePicker } from "../title/sourcePicker.svelte";
   import type { TitleState } from "../title/titleState.svelte";
+  import type { TorrentResult } from "../types/search";
   import Button from "../ui/Button.svelte";
   import FilterChip from "../ui/FilterChip.svelte";
   import Notice from "../ui/Notice.svelte";
@@ -9,7 +13,7 @@
   import Select from "../ui/Select.svelte";
   import Skeleton from "../ui/Skeleton.svelte";
   import TitledDialog from "../ui/TitledDialog.svelte";
-  import { plural, releaseYear } from "../utils/format";
+  import { formatBytes, plural, releaseYear } from "../utils/format";
   import { episodeCode, mediaTitle } from "../utils/media";
   import OwnTorrent from "./OwnTorrent.svelte";
   import QueryField from "./QueryField.svelte";
@@ -23,6 +27,7 @@
     type SourceFilters,
   } from "./sourceList";
   import SourceResults from "./SourceResults.svelte";
+  import { isTooLarge, sizePerEpisode } from "./sourceSize";
   import { TrackerChoice } from "./trackerChoice.svelte";
   import TrackerMenu from "./TrackerMenu.svelte";
   import "../../styles/sources/source-dialog.css";
@@ -51,6 +56,7 @@
   const trackers = new TrackerChoice();
   let filters = $state({ ...NO_FILTERS });
   let sort = $state<SortId>("best");
+  let showLarger = $state(false);
   let trackerTimer: ReturnType<typeof setTimeout> | undefined;
 
   const isMovie = $derived(title.mediaType === "movie");
@@ -76,12 +82,28 @@
     ...new Set(search.jobs.filter(({ status }) => status === "running").map(({ tracker }) => tracker)),
   ]);
 
-  // the filters count what they would show, without the low quality rips that stay hidden
-  const countable = $derived(search.results.filter((result) => filters.showLowQuality || !result.low_quality));
+  const downloading = $derived(picker.toDownload.length > 0);
+  const limit = $derived(averageLimit(title, picker.toDownload, settings.values.download_size));
+  const usable = $derived(search.results.filter((result) => filters.showLowQuality || !result.low_quality));
+  const larger = $derived(usable.filter((result) => isTooLarge(sizeOf(result), limit, result)));
+  const fitting = $derived(usable.filter((result) => !larger.includes(result)));
+  const nothingFits = $derived(
+    larger.length > 0 && !showLarger && fitting.every(({ match_kind: kind }) => kind === "mismatch"),
+  );
+
+  // the filters count what they would show, without what stays hidden
+  const countable = $derived(showLarger ? usable : fitting);
   const lowQualityCount = $derived(search.results.filter((result) => result.low_quality).length);
   const hdrCount = $derived(countable.filter(hasHdr).length);
   const subtitledCount = $derived(countable.filter(hasEnglishSubtitles).length);
-  const shown = $derived(filterAndSort(search.results, filters, sort));
+  const shown = $derived(filterAndSort(fitting, filters, sort));
+  const shownLarger = $derived.by(() => {
+    if (!showLarger) return [];
+    const sorted = filterAndSort(larger, filters, sort);
+    // over the limit, the best is what gets closest to it
+    return sort === "best" ? sorted.sort((a, b) => sizeOf(a) - sizeOf(b)) : sorted;
+  });
+  const smallest = $derived(formatBytes(Math.min(...larger.map(sizeOf))));
 
   const seasonQuery = $derived(`${name} S${String(target.season).padStart(2, "0")}`);
   const widerQuery = $derived(isMovie ? name : seasonQuery);
@@ -90,6 +112,10 @@
     trackers.load();
   });
   onDestroy(() => clearTimeout(trackerTimer));
+
+  function sizeOf(result: TorrentResult): number {
+    return sizePerEpisode(result, title, target) ?? 0;
+  }
 
   function searchAgain(query: string | null) {
     picker.searchAgain(trackers.chosen, query);
@@ -117,8 +143,9 @@
   <div class="source-tools" inert={picker.selecting !== null}>
     <QueryField query={search.query} originalQuery={search.originalQuery} {progress} onsearch={searchAgain} />
     <TrackerMenu choice={trackers} jobs={search.jobs} searching={search.running} onchange={searchChangedTrackers} />
+    {#if downloading && nothingFits}<DownloadSizeSelect label="Size" showLabel />{/if}
   </div>
-  {#if search.results.length > 0}
+  {#if search.results.length > 0 && !nothingFits}
     <div class="source-tools filters" inert={picker.selecting !== null}>
       <SegmentedControl
         label="Resolution"
@@ -140,6 +167,7 @@
         />
       {/if}
       <span class="source-tools-gap"></span>
+      {#if downloading}<DownloadSizeSelect label="Size" showLabel />{/if}
       <Select label="Sort" showLabel options={SORT_OPTIONS} bind:value={sort} />
     </div>
   {/if}
@@ -154,7 +182,7 @@
 {/snippet}
 
 <TitledDialog
-  title={picker.toDownload.length > 0 ? "Choose a source to download" : "Choose a source"}
+  title={downloading ? "Choose a source to download" : "Choose a source"}
   subtitle={[subtitle, animeNote, downloadNote].filter(Boolean).join(". ")}
   width="1120px"
   tall
@@ -169,7 +197,7 @@
         {stillSearching.length > 0 ? `Still searching ${stillSearching.join(", ")}` : "Searching"}
       </p>
     {/if}
-    {#if search.results.length === 0 && search.running}
+    {#if search.running && (search.results.length === 0 || nothingFits)}
       {#each { length: SKELETON_ROWS }, order}
         <div class="source-skeleton">
           <Skeleton width="92px" height="76px" radius="12px" {order} />
@@ -192,7 +220,15 @@
           <Button onclick={searchAllTrackers}>Search all trackers</Button>
         {/if}
       </Notice>
-    {:else if shown.length === 0}
+    {:else if nothingFits}
+      <Notice
+        icon="ri-file-reduce-line"
+        title="Nothing this small"
+        text="The smallest one takes {smallest}{isMovie ? '' : ' an episode'}."
+      >
+        <Button kind="main" onclick={() => (showLarger = true)}>Show {plural(larger.length, "larger one")}</Button>
+      </Notice>
+    {:else if shown.length + shownLarger.length === 0}
       <Notice icon="ri-filter-off-line" title="Nothing matches these filters">
         <Button onclick={() => (filters = { ...NO_FILTERS, showLowQuality: countable.length === 0 })}>Show everything</Button>
       </Notice>
@@ -201,11 +237,18 @@
         {title}
         {target}
         results={shown}
+        larger={shownLarger}
         showBest={sort === "best" && !search.running}
         lastUsedTorrent={picker.lastUsedTorrent}
         downloadCount={picker.toDownload.length}
         onselect={(result) => picker.selectTorrent(result)}
       />
+    {/if}
+    {#if larger.length > 0 && !nothingFits}
+      <div class="source-section-heading">
+        {plural(larger.length, "larger one")} {showLarger ? "shown" : "hidden"}
+        <Button size="small" kind="bare" onclick={() => (showLarger = !showLarger)}>{showLarger ? "Hide" : "Show"}</Button>
+      </div>
     {/if}
     {#if lowQualityCount > 0 && shown.length > 0}
       <div class="source-section-heading">

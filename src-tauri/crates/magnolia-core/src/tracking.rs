@@ -10,6 +10,9 @@ use crate::storage::JsonFile;
 pub struct EpisodeTorrent {
     pub magnet_link: String,
     pub file_index: usize,
+    /// bytes, unknown for files picked before it was saved
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 /// the torrent file picked for one episode.
@@ -85,7 +88,7 @@ mod tests {
     use super::*;
 
     fn selection(episode: u32, magnet_link: &str) -> Selection {
-        let torrent = EpisodeTorrent { magnet_link: magnet_link.to_string(), file_index: episode as usize };
+        let torrent = EpisodeTorrent { magnet_link: magnet_link.to_string(), file_index: episode as usize, size: None };
         Selection { season: 1, episode, torrent }
     }
 

@@ -26,6 +26,13 @@ export function describeDownloads({ unfinished: items, all }: DownloadGroup): st
   return `${name}, ${lowerFirst(progress)}`;
 }
 
+/** what is missing before the next episodes can be downloaded */
+export function describeUnsourced([first, ...others]: Download[]): string {
+  if (!first) return "";
+  if (others.length > 0) return `${others.length + 1} episodes need a source`;
+  return `${episodeCode(first.season, first.episode)} needs a source`;
+}
+
 /** true when nothing moves until the user tries again */
 export function hasFailed(items: Download[]): boolean {
   return items.some(({ state }) => state === "failed") && !items.some(({ state }) => state === "queued");
