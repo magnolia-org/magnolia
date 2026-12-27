@@ -18,6 +18,8 @@ pub struct Settings {
     /// start the next episode by itself when one finishes
     pub autoplay_next_episode: bool,
     pub hide_recommendations: bool,
+    /// only show and play what is downloaded, and pause downloads
+    pub offline_mode: bool,
     pub check_for_updates: bool,
     pub hide_chapter_markers: bool,
     /// empty for none
@@ -43,6 +45,7 @@ impl Default for Settings {
             show_skip_prompts: true,
             autoplay_next_episode: true,
             hide_recommendations: false,
+            offline_mode: false,
             check_for_updates: true,
             hide_chapter_markers: false,
             subtitle_language: String::new(),

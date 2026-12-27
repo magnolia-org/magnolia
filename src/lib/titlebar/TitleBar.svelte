@@ -1,5 +1,6 @@
 <script lang="ts">
   import DownloadsMenu from "../downloads/DownloadsMenu.svelte";
+  import OfflineMenu from "../offline/OfflineMenu.svelte";
   import SearchBar from "../search/SearchBar.svelte";
   import SettingsMenu from "../settings/SettingsMenu.svelte";
   import { isMacOS } from "../utils/platform";
@@ -35,6 +36,7 @@
   {#if !immersive}
     <SearchBar bind:open={searchOpen} />
     <div class="titlebar-space" data-tauri-drag-region></div>
+    <OfflineMenu />
     <DownloadsMenu />
     <SettingsMenu />
   {:else}

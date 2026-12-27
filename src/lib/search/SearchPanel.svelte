@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { connection } from "../offline/connection.svelte";
   import type { MediaItem } from "../types/tmdb";
   import Button from "../ui/Button.svelte";
   import KeyHint from "../ui/KeyHint.svelte";
@@ -82,8 +83,13 @@
     {:else if search.outcome === "nothing"}
       <div class="search-message" role="status">
         <div>
-          <h3>Nothing called "{search.searchedQuery}"</h3>
-          <p>Check the spelling, or try less of the title.</p>
+          {#if connection.offline}
+            <h3>"{search.searchedQuery}" isn't downloaded</h3>
+            <p>Only your downloads can be searched offline.</p>
+          {:else}
+            <h3>Nothing called "{search.searchedQuery}"</h3>
+            <p>Check the spelling, or try less of the title.</p>
+          {/if}
         </div>
         {#if search.shorterQuery}
           {const shorter = $derived(search.shorterQuery)}

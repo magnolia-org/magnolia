@@ -1,3 +1,6 @@
+import { untrack } from "svelte";
+import { connection } from "../offline/connection.svelte";
+import { savedImageUrl } from "../offline/savedImages";
 import type { MediaDetails, MediaItem, PagedResults, SeasonDetails } from "../types/tmdb";
 
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
@@ -14,13 +17,24 @@ interface ExternalIds {
 
 let cachedToken: string | null = null;
 
+/** like `fetch`, but fails right away while offline */
+async function request(url: string, options?: RequestInit): Promise<Response> {
+  if (untrack(() => connection.offline)) throw new Error("magnolia is offline");
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    connection.check();
+    throw error;
+  }
+}
+
 async function getBearerToken(): Promise<string> {
   if (cachedToken) {
     return cachedToken;
   }
 
   try {
-    const response = await fetch(TOKEN_ENDPOINT);
+    const response = await request(TOKEN_ENDPOINT);
     const data: { token?: string } = await response.json();
     if (data.token) {
       cachedToken = data.token;
@@ -50,17 +64,18 @@ export async function tmdbGet<T>(path: string, params: TmdbParams = {}): Promise
   }
   const url = `${TMDB_BASE_URL}/${path}?${query}`;
 
-  let response = await fetch(url, { headers: await getHeaders() });
+  let response = await request(url, { headers: await getHeaders() });
   if (response.status === 401) {
     // the proxy rotates tokens, so drop the cached one and retry once
     cachedToken = null;
-    response = await fetch(url, { headers: await getHeaders() });
+    response = await request(url, { headers: await getHeaders() });
   }
   return response.json();
 }
 
 export function getImageUrl(path: string | null | undefined, size = 'w500') {
   if (!path) return null;
+  if (connection.offline) return savedImageUrl(path, size);
   return `${TMDB_IMAGE_BASE_URL}/${size}${path}`;
 }
 

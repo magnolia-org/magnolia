@@ -1,5 +1,7 @@
 import { getEpisodeGroups } from "../api/backend";
-import { loadSeason, loadTitleDetails } from "../downloads/offlineTitles";
+import { downloads } from "../downloads/downloadStore.svelte";
+import { connection } from "../offline/connection.svelte";
+import { loadSeason, loadTitleDetails } from "../offline/savedTitles";
 import { episodeGroups, hasAired, listEpisodes, type EpisodeGroups, type ListedEpisode, type SeasonMap } from "../title/episodes";
 import type { PlayerRequest } from "../types/player";
 import type { MediaDetails } from "../types/tmdb";
@@ -23,7 +25,7 @@ export class EpisodeGuide {
     if (!this.current) return null;
     const { season, number } = this.current;
     const next = this.episodes(season)?.find((listed) => listed.number > number) ?? this.episodes(season + 1)?.[0];
-    return next && hasAired(next.episode) ? next : null;
+    return next && this.canPlay(next) ? next : null;
   });
 
   constructor(request: PlayerRequest) {
@@ -34,7 +36,7 @@ export class EpisodeGuide {
     const { mediaId, mediaType, seasonNum } = this.#request;
     if (mediaType !== "tv" || seasonNum === null) return;
     const [show, groups] = await Promise.all([
-      loadTitleDetails(mediaId, "tv").catch(() => null),
+      loadTitleDetails(mediaId, "tv").then(({ details }) => details).catch(() => null),
       getEpisodeGroups(mediaId).catch(() => null),
       this.loadSeason(seasonNum),
     ]);
@@ -58,6 +60,12 @@ export class EpisodeGuide {
   /** null until the season has loaded */
   episodes(season: number): ListedEpisode[] | null {
     return this.#seasons[season] ? listEpisodes(season, this.#seasons, this.#groups) : null;
+  }
+
+  /** false for episodes that aren't out, and for those that would need a connection */
+  canPlay({ season, number, episode }: ListedEpisode): boolean {
+    if (!connection.offline) return hasAired(episode);
+    return downloads.find(this.#request.mediaId, "tv", season, number)?.state === "done";
   }
 
   /** also true for the other episodes inside the file that plays */

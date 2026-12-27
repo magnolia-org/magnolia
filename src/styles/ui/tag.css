@@ -15,6 +15,6 @@
   transition: background-color 0.15s ease;
 }
 
-.ui-tag:hover {
+.ui-tag:not(:disabled):hover {
   background: var(--fill-hover);
 }

@@ -102,3 +102,11 @@ export interface TitleLogo {
   /** width divided by height */
   aspect_ratio: number;
 }
+
+/** the lettering that stands for a title's name on its tiles */
+export interface ChosenLogo {
+  file_path: string;
+  aspect_ratio: number;
+  /** black lettering that has to be drawn white over the art */
+  invert: boolean;
+}

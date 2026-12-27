@@ -18,7 +18,7 @@
   const MAX_COLUMNS = 12;
 
   const seasons = $derived(
-    [...title.episodesBySeason]
+    [...title.playableBySeason]
       .map(([number, all]) => ({ number, episodes: all.filter((listed) => matchesSearch(listed, query)) }))
       .filter((season) => season.episodes.length > 0),
   );

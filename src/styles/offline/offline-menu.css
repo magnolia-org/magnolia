@@ -1,0 +1,28 @@
+.offline-menu.titlebar-menu > .popover > .ui-button {
+  width: auto;
+  border-radius: 12px;
+}
+
+.offline-menu > .popover > .popover-popup {
+  max-height: none;
+  padding: 12px;
+  overflow: visible;
+  border-radius: 22px;
+  background: #131313;
+}
+
+.offline-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  margin-bottom: 10px;
+  padding-left: 8px;
+}
+
+.offline-menu h3 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+}

@@ -225,3 +225,23 @@
     display: none;
   }
 }
+
+.seasons-rest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 18px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.seasons-rest.alone {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.seasons-rest i {
+  font-size: 17px;
+}

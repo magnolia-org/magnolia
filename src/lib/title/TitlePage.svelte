@@ -4,6 +4,7 @@
   import { navigation } from "../app/navigation.svelte";
   import DownloadButton from "../downloads/DownloadButton.svelte";
   import { downloads } from "../downloads/downloadStore.svelte";
+  import { connection } from "../offline/connection.svelte";
   import { playback } from "../player/playbackSession.svelte";
   import Scroller from "../ui/Scroller.svelte";
   import SubtitlePackDialog from "../torrents/SubtitlePackDialog.svelte";
@@ -72,11 +73,15 @@
 
   const menuItems = $derived<MenuItem[]>([
     { label: "Manage torrents", icon: "ri-folder-download-line", run: () => (openManager = "torrents") },
-    { label: "Change source", icon: "ri-refresh-line", run: () => play(mainTarget(title), { changeSource: true }) },
+    ...(connection.offline
+      ? []
+      : [{ label: "Change source", icon: "ri-refresh-line", run: () => play(mainTarget(title), { changeSource: true }) }]),
     ...(isMovie
       ? []
       : [{ label: "Subtitle packs", icon: "ri-closed-captioning-line", run: () => (openManager = "subtitles") } as const]),
-    { label: "View on TMDB", icon: "ri-external-link-line", divided: true, run: openTmdbPage },
+    ...(connection.offline
+      ? []
+      : [{ label: "View on TMDB", icon: "ri-external-link-line", divided: true, run: openTmdbPage }]),
   ]);
 
   // the page takes the loading pose while its title loads, and holds it behind the video
@@ -106,7 +111,8 @@
 
   onMount(() => {
     page.scrollTop = view.scrollTop;
-    if (!title.details) title.load();
+    if (!title.details || (title.outdated && !connection.offline)) title.load();
+    return connection.onReturn(() => title.outdated && title.load());
   });
 
   $effect(() => {
@@ -178,7 +184,9 @@
   <TitleHero
     media={{ ...media, ...details }}
     mediaType={title.mediaType}
-    ready={details !== null}
+    ready={details !== null || (title.failed && connection.offline)}
+    disabled={!title.playable}
+    note={title.playable ? undefined : "Not downloaded, needs a connection"}
     face={mainFace(title)}
     {loading}
     {nowPlaying}
@@ -196,7 +204,7 @@
         onstart={() => download([MOVIE_TARGET])}
       />
     {/if}
-    <MenuButton label="More options" items={menuItems} />
+    {#if title.playable}<MenuButton label="More options" items={menuItems} />{/if}
   </TitleHero>
 
   <div class="title-body" inert={inLoadingPose}>
@@ -242,11 +250,11 @@
           </Scroller>
         </section>
       {/if}
-    {:else if title.failed}
+    {:else if title.failed && !connection.offline}
       <Notice icon="ri-wifi-off-line" title="Couldn't load this title" text="Check your connection, then try again.">
         <Button icon="ri-refresh-line" onclick={() => title.load()}>Try again</Button>
       </Notice>
-    {:else}
+    {:else if !title.failed}
       <TitleBodySkeleton mediaType={title.mediaType} />
     {/if}
   </div>

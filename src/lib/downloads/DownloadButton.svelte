@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
+  import { connection } from "../offline/connection.svelte";
   import { openModal } from "../stores/modalStore";
   import type { Download } from "../types/downloads";
   import Button from "../ui/Button.svelte";
@@ -29,7 +30,9 @@
   }
 </script>
 
-{#if unfinished.some(({ state }) => state === "failed")}
+{#if connection.offline}
+  <!-- nothing can be downloaded, and what is shown has been already -->
+{:else if unfinished.some(({ state }) => state === "failed")}
   <Button {kind} {size} icon="ri-error-warning-line" label="Downloading {noun} failed" onclick={openMenu} />
 {:else if unfinished.some(({ state }) => state === "queued")}
   <Button {kind} {size} progress={downloadedFraction(items)} label="Downloading {noun}, {percent(items)}" onclick={openMenu} />

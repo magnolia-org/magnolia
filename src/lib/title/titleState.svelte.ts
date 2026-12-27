@@ -1,18 +1,21 @@
 import { fromStore } from "svelte/store";
-import { checkIsAnime, findEpisodeGroups, getResumeTarget, warmUpPlayback } from "../api/backend";
+import { checkIsAnime, findEpisodeGroups, getEpisodeGroups, getResumeTarget, warmUpPlayback } from "../api/backend";
 import {
   getCorsImageUrl,
   getMovieExternalIds,
   getTVExternalIds,
 } from "../api/tmdb";
-import { loadSeason, loadTitleDetails } from "../downloads/offlineTitles";
+import { downloads } from "../downloads/downloadStore.svelte";
+import { connection } from "../offline/connection.svelte";
+import { loadSeason, loadTitleDetails } from "../offline/savedTitles";
+import { nextDownload } from "../offline/nextDownload";
 import { myListStore } from "../stores/listStore";
 import { watchProgressStore } from "../stores/watchProgressStore";
 import type { ResumeTarget, WatchProgressEntry } from "../types/backend";
 import type { MediaDetails, MediaItem, MediaType } from "../types/tmdb";
 import { extractGroundColor } from "../utils/colorUtils";
 import { episodeKey, titleKey } from "../utils/episodeKeys";
-import { episodeGroups, listEpisodes, type EpisodeGroups, type ListedEpisode, type SeasonMap } from "./episodes";
+import { episodeGroups, hasAired, listEpisodes, type EpisodeGroups, type ListedEpisode, type SeasonMap } from "./episodes";
 
 const DEFAULT_GROUND_COLOR = "#1a1a1a";
 const MIN_RECOMMENDATION_VOTES = 10;
@@ -28,6 +31,8 @@ export class TitleState {
 
   details = $state.raw<MediaDetails | null>(null);
   failed = $state(false);
+  /** true when tmdb likely knows more than what is shown */
+  outdated = $state(false);
   groundColor = $state(DEFAULT_GROUND_COLOR);
   isAnime = $state(false);
   /** where play continues from, null when there is nothing to resume */
@@ -47,6 +52,23 @@ export class TitleState {
     const lists = this.seasonNumbers.map((season) => [season, listEpisodes(season, this.seasons, this.groups)] as const);
     return new Map<number, ListedEpisode[]>(lists);
   });
+  /** the ones that can be played right now, which are only the downloaded ones while offline */
+  readonly playableBySeason = $derived.by(() => {
+    if (!connection.offline) return this.episodesBySeason;
+    const playable = [...this.episodesBySeason]
+      .map(([season, episodes]) => [season, episodes.filter((listed) => this.isDownloaded(listed))] as const)
+      .filter(([, episodes]) => episodes.length > 0);
+    return new Map(playable);
+  });
+  /** how many episodes are out, but can't be played without a connection */
+  readonly unreachableCount = $derived.by(() => {
+    const aired = [...this.episodesBySeason.values()].flat().filter(({ episode }) => hasAired(episode));
+    return aired.length - [...this.playableBySeason.values()].flat().length;
+  });
+  /** whether anything of it can be played */
+  readonly playable = $derived.by(
+    () => !connection.offline || nextDownload(this.media.id, this.mediaType) !== undefined,
+  );
   /** a finished show counts as watched once its last episode is */
   readonly watched = $derived.by(() => {
     if (this.mediaType === "movie") return Boolean(this.titleProgress?.watched);
@@ -71,16 +93,22 @@ export class TitleState {
     return progress.current[episodeKey(this.media.id, season, episode)];
   }
 
+  isDownloaded({ season, number }: ListedEpisode): boolean {
+    return downloads.find(this.media.id, this.mediaType, season, number)?.state === "done";
+  }
+
   async load() {
     this.failed = false;
     try {
-      const details = await loadTitleDetails(this.media.id, this.mediaType);
+      const { details, saved } = await loadTitleDetails(this.media.id, this.mediaType);
       this.details = details;
+      this.outdated = saved;
       await Promise.all([this.#loadGroundColor(details), this.#loadSeasons(details), this.#detectAnime(details)]);
       if (this.isAnime && this.seasonNumbers.length > 0) await this.#loadAnimeNumbering();
     } catch (error) {
       console.error("failed to load the title:", error);
       this.failed = !this.details;
+      this.outdated = true;
     }
   }
 
@@ -100,6 +128,8 @@ export class TitleState {
   }
 
   recommendations(): MediaItem[] {
+    // they can't be opened then
+    if (connection.offline) return [];
     const usable = (items: MediaItem[] = []) =>
       items.filter((item) => item.poster_path && (item.vote_count ?? 0) >= MIN_RECOMMENDATION_VOTES);
     const recommended = usable(this.details?.recommendations?.results);
@@ -160,14 +190,15 @@ export class TitleState {
     );
     if (episodes.length === 0) return;
     try {
-      this.groups = episodeGroups((await findEpisodeGroups(this.media.id, episodes)) ?? []);
+      const find = connection.offline ? getEpisodeGroups(this.media.id) : findEpisodeGroups(this.media.id, episodes);
+      this.groups = episodeGroups((await find) ?? []);
     } catch (error) {
       console.warn("anime numbering is unavailable:", error);
     }
   }
 
   #warmUp() {
-    if (!this.resume) return;
+    if (!this.resume || connection.offline) return;
     const { season, episode } = this.resume;
     const key = `${season}-${episode}`;
     if (key === this.#warmedUp) return;

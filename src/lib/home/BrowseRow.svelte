@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { fetchBrowseList } from "../api/browseLists";
   import { emitAppEvent } from "../app/events";
+  import { connection } from "../offline/connection.svelte";
   import type { MediaItem } from "../types/tmdb";
   import Button from "../ui/Button.svelte";
   import MediaTile from "../ui/MediaTile.svelte";
@@ -19,7 +20,8 @@
   let failed = $state(false);
 
   async function load() {
-    failed = false;
+    failed = connection.offline;
+    if (failed) return;
     try {
       items = (await fetchBrowseList({ category })).results;
     } catch (error) {
@@ -28,7 +30,10 @@
     }
   }
 
-  onMount(load);
+  onMount(() => {
+    load();
+    return connection.onReturn(() => failed && load());
+  });
 </script>
 
 {#if items === null || items.length > 0}

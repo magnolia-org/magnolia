@@ -64,11 +64,13 @@ impl Core {
     pub async fn new(data_dir: PathBuf) -> anyhow::Result<Self> {
         std::fs::create_dir_all(&data_dir)?;
         let torrents = Arc::new(TorrentManager::new(&data_dir).await?);
+        let settings = SettingsManager::new(&data_dir);
         let downloads = Downloads::new(&data_dir);
+        downloads.set_offline(settings.get().offline_mode);
         torrents.protect_unfinished(&downloads.unfinished_torrents());
 
         Ok(Self {
-            settings: SettingsManager::new(&data_dir),
+            settings,
             selections: TrackingManager::new(&data_dir),
             watch_history: WatchHistoryManager::new(&data_dir),
             watch_progress: WatchProgressManager::new(&data_dir),

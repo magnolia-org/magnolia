@@ -161,14 +161,29 @@ export function removeDownloads(ids: string[]) {
   return invoke<void>("remove_downloads", { ids });
 }
 
-/** the details saved with a downloaded title, null for any other */
-export function getSavedTitle(mediaId: number, mediaType: MediaType) {
-  return invoke<SavedTitle | null>("get_saved_title", { mediaId, mediaType });
+/** holds every download while offline */
+export function setOffline(offline: boolean) {
+  return invoke<void>("set_offline", { offline });
 }
 
-/** a data url of an image saved with a downloaded title, by its file name on tmdb */
-export function getSavedArtwork(file: string) {
-  return invoke<string | null>("get_saved_artwork", { file });
+/** titles whose downloads can't be shown offline yet */
+export function getUnsavedTitles() {
+  return invoke<{ media_id: number; media_type: MediaType }[]>("get_unsaved_titles");
+}
+
+/** keeps a title until its last download is deleted */
+export function saveTitle(mediaId: number, mediaType: MediaType, title: SavedTitle) {
+  return invoke<void>("save_title", { mediaId, mediaType, title });
+}
+
+/** starts getting the images of saved titles that aren't there yet */
+export function completeSavedImages() {
+  return invoke<void>("complete_saved_images");
+}
+
+/** what `saveTitle` kept of a downloaded title, null for any other */
+export function getSavedTitle(mediaId: number, mediaType: MediaType) {
+  return invoke<SavedTitle | null>("get_saved_title", { mediaId, mediaType });
 }
 
 // extensions

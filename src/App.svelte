@@ -9,6 +9,9 @@
   import DownloadsDialog from "./lib/downloads/DownloadsDialog.svelte";
   import ExtensionsDialog from "./lib/extensions/ExtensionsDialog.svelte";
   import HomePage from "./lib/home/HomePage.svelte";
+  import BackOnlineToast from "./lib/offline/BackOnlineToast.svelte";
+  import { connection } from "./lib/offline/connection.svelte";
+  import OfflineHome from "./lib/offline/OfflineHome.svelte";
   import LoadingScreen from "./lib/player/LoadingScreen.svelte";
   import { playback } from "./lib/player/playbackSession.svelte";
   import VideoPlayer from "./lib/player/VideoPlayer.svelte";
@@ -28,6 +31,7 @@
   let searchOpen = $state(false);
   let titleScrolled = $state(false);
   let homeHasArt = $state(false);
+  let offlineHasArt = $state(false);
   let contentScrolled = $state(false);
 
   const title = $derived(navigation.title);
@@ -37,7 +41,7 @@
     if (searchOpen) return false;
     if (playback.loading) return true;
     if (title) return !titleScrolled;
-    return onHome && homeHasArt && !contentScrolled;
+    return onHome && (connection.offline ? offlineHasArt : homeHasArt) && !contentScrolled;
   });
   // they come back when loading fails, along with the other ways out
   const toolsHidden = $derived(playback.loading !== null && playback.loading.stage !== "error");
@@ -91,7 +95,14 @@
     {@attach scrollHoverGuard}
   >
     <div>
-      <div hidden={navigation.browsePages.length > 0}><HomePage hideRecommendations={settings.values.hide_recommendations} bind:hasArt={homeHasArt} /></div>
+      <div hidden={navigation.browsePages.length > 0 || connection.offline}>
+        <HomePage hideRecommendations={settings.values.hide_recommendations} bind:hasArt={homeHasArt} />
+      </div>
+      {#if connection.offline}
+        <div hidden={navigation.browsePages.length > 0}>
+          <OfflineHome hideHero={settings.values.hide_recommendations} bind:hasArt={offlineHasArt} />
+        </div>
+      {/if}
       {#each navigation.browsePages as page (page)}
         <div hidden={page !== navigation.browsePages.at(-1)}><BrowsePage {page} /></div>
       {/each}
@@ -109,7 +120,10 @@
     <LoadingScreen loading={playback.loading} />
   {/if}
 
-  <UpdateToast />
+  <div class="toasts">
+    <BackOnlineToast />
+    <UpdateToast />
+  </div>
   <Tooltip />
 
   {#if isLinux}

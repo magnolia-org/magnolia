@@ -37,7 +37,7 @@
   color: rgba(255, 255, 255, 0.68);
 }
 
-.person:hover strong {
+.person:not(:disabled):hover strong {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

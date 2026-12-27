@@ -1,6 +1,7 @@
 <script lang="ts">
   import { HOME_ROWS } from "../api/browseLists";
   import { emitAppEvent } from "../app/events";
+  import { connection } from "../offline/connection.svelte";
   import { myListStore } from "../stores/listStore";
   import { watchHistoryStore } from "../stores/watchHistoryStore";
   import Button from "../ui/Button.svelte";
@@ -9,9 +10,9 @@
   import { titleKey } from "../utils/episodeKeys";
   import { mediaTypeOf } from "../utils/media";
   import BrowseRow from "./BrowseRow.svelte";
-  import HomeHero from "./HomeHero.svelte";
-  import HomeHeroSkeleton from "./HomeHeroSkeleton.svelte";
+    import HomeHeroSkeleton from "./HomeHeroSkeleton.svelte";
   import MediaRow from "./MediaRow.svelte";
+  import RecommendedHero from "./RecommendedHero.svelte";
   import { recommendationDeck } from "./recommendationDeck.svelte";
   import "../../styles/ui/base.css";
   import "../../styles/home/home-page.css";
@@ -34,7 +35,7 @@
   });
 
   $effect(() => {
-    if (!hideRecommendations) recommendationDeck.update($myListStore, $watchHistoryStore);
+    if (!hideRecommendations && !connection.offline) recommendationDeck.update($myListStore, $watchHistoryStore);
   });
 
   function clearHistory() {
@@ -45,7 +46,7 @@
 
 <div class={["home-page app-surface", { "no-hero": !shown && !heroLoading }]}>
   {#if shown}
-    <HomeHero {shown} />
+    <RecommendedHero {shown} />
   {:else if heroLoading}
     <HomeHeroSkeleton />
   {/if}

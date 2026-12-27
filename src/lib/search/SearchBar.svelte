@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { emitAppEvent } from "../app/events";
   import type { MediaItem } from "../types/tmdb";
+  import { connection } from "../offline/connection.svelte";
   import KeyHint from "../ui/KeyHint.svelte";
   import { isMacOS } from "../utils/platform";
   import SearchPanel from "./SearchPanel.svelte";
@@ -10,7 +12,7 @@
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
-  const PLACEHOLDER = "Search movies and shows";
+  const placeholder = $derived(connection.offline ? "Search your downloads" : "Search movies and shows");
   const LIST_ID = "search-list";
 
   const search = new TitleSearch();
@@ -19,7 +21,13 @@
   let focused = $state(false);
 
   $effect(() => {
-    open = focused && (!search.showsRecent || search.recent.items.length > 0);
+    open = focused && (!search.showsRecent || search.rows.length > 0);
+  });
+
+  $effect(() => {
+    void connection.offline;
+    // what was found so far came from the other place
+    untrack(() => search.query && search.retry());
   });
 
   function close() {
@@ -86,8 +94,8 @@
     <input
       type="text"
       role="combobox"
-      placeholder={PLACEHOLDER}
-      aria-label={PLACEHOLDER}
+      {placeholder}
+      aria-label={placeholder}
       aria-expanded={open}
       aria-controls={LIST_ID}
       aria-autocomplete="list"

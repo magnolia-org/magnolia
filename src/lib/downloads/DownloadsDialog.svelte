@@ -1,6 +1,6 @@
 <script lang="ts">
   import { emitAppEvent } from "../app/events";
-  import { playRemembered } from "../player/startPlayback";
+  import { playDownload } from "../player/startPlayback";
   import type { Download } from "../types/downloads";
   import type { MediaItem } from "../types/tmdb";
   import Button from "../ui/Button.svelte";
@@ -28,15 +28,9 @@
     emitAppEvent("openMediaDetail", media);
   }
 
-  function play({ media_id, media_type: mediaType, media, season, episode }: Download) {
-    const isMovie = mediaType === "movie";
+  function play(download: Download) {
     onclose();
-    playRemembered({
-      media: { ...media, id: media_id, media_type: mediaType },
-      mediaType,
-      season: isMovie ? null : season,
-      episode: isMovie ? null : episode,
-    });
+    playDownload(download);
   }
 
   function deleteAll() {

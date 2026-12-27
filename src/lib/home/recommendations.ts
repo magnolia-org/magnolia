@@ -3,12 +3,9 @@ import { getMovieRecommendations, getTVRecommendations } from "../api/tmdb";
 import type { MediaItem } from "../types/tmdb";
 import { titleKey } from "../utils/episodeKeys";
 import { mediaTitle, mediaTypeOf } from "../utils/media";
+import type { HeroPick } from "./heroDeck.svelte";
 
-export interface Recommendation {
-  key: string;
-  item: MediaItem;
-  /** like "Because you watched Arcane" */
-  reason: string;
+export interface Recommendation extends HeroPick {
   /** how often a shuffle should bring it up */
   weight: number;
 }

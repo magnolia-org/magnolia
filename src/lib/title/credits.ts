@@ -1,4 +1,4 @@
-import type { CreditEntry, Episode, MediaDetails } from "../types/tmdb";
+import type { CreditEntry, Credits, Episode, MediaDetails } from "../types/tmdb";
 
 export interface CreditedPerson {
   id: number;
@@ -49,6 +49,17 @@ export function titleCredits(details: MediaDetails): TitleCredits {
   const source = details.aggregate_credits ?? details.credits;
   const cast = (source?.cast ?? []).slice(0, MAX_CAST).map((entry) => toPerson(entry, characters(entry)));
   return { cast, crew: crewByImportance(details.created_by ?? [], source?.crew ?? []) };
+}
+
+/** the credits of just the people that `titleCredits` lists */
+export function shownCredits(details: MediaDetails): Credits {
+  const source = details.aggregate_credits ?? details.credits;
+  const { cast, crew } = titleCredits(details);
+  const only = (entries: CreditEntry[] = [], shown: CreditedPerson[]) => {
+    const ids = new Set(shown.map(({ id }) => id));
+    return entries.filter(({ id }) => ids.has(id));
+  };
+  return { cast: only(source?.cast, cast), crew: only(source?.crew, crew) };
 }
 
 function crewByImportance(creators: CreditEntry[], crew: CreditEntry[]): CreditedPerson[] {

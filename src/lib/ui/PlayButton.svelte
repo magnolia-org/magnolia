@@ -18,10 +18,11 @@
     face: PlayFace;
     /** turns the button into the loading indicator, where a click stops loading */
     loading?: PlaybackLoading | null;
+    disabled?: boolean;
     onclick: () => void;
   }
 
-  let { face, loading = null, onclick }: Props = $props();
+  let { face, loading = null, disabled = false, onclick }: Props = $props();
 
   const ARC_LENGTH: Record<LoadingStage, number> = { peers: 18, buffering: 42, starting: 78, error: 18 };
   const RESIZE_MS = 450;
@@ -56,6 +57,7 @@
   class={["play-button", { loading }]}
   title={loading ? "Stop loading" : undefined}
   bind:this={button}
+  {disabled}
   {onclick}
 >
   <span class="play-button-disc" style:--play-progress="{(face.progress ?? 0) * 100}%">

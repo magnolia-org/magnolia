@@ -139,6 +139,12 @@
       <h3>App</h3>
       <div class="setting-group">
         <SettingRow
+          icon="ri-plane-line"
+          label="Offline mode"
+          checked={values.offline_mode}
+          onclick={() => flip("offline_mode")}
+        />
+        <SettingRow
           icon="ri-sparkling-2-line"
           label="Show recommendations"
           checked={!values.hide_recommendations}

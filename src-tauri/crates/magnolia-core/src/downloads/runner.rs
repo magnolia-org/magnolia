@@ -1,5 +1,6 @@
 //! moves every download along, once a second while there are any.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -83,7 +84,7 @@ impl Core {
         let active = {
             let mut live = self.downloads.live.lock().unwrap();
             let stalled = live.iter().filter(|(_, live)| live.speed.is_stalled(now)).map(|(id, _)| id.clone()).collect();
-            let active = pick_active(&all, &stalled);
+            let active = if self.downloads.is_offline() { HashSet::new() } else { pick_active(&all, &stalled) };
             // a paused one still has to stop its request
             live.retain(|id, live| {
                 live.remote.is_some()

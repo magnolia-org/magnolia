@@ -1,3 +1,5 @@
+import { connection } from "../offline/connection.svelte";
+import { library } from "../offline/library.svelte";
 import type { MediaItem } from "../types/tmdb";
 import { titleKey } from "../utils/episodeKeys";
 import { mediaTypeOf } from "../utils/media";
@@ -33,7 +35,8 @@ export class TitleSearch {
 
   /** the rows the arrow keys move through */
   get rows(): MediaItem[] {
-    return this.showsRecent ? this.recent.items : this.#results;
+    if (!this.showsRecent) return this.#results;
+    return connection.offline ? this.recent.items.filter((title) => library.find(title)) : this.recent.items;
   }
 
   get hasMore() {

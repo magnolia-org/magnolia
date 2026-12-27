@@ -1,0 +1,26 @@
+.offline-home > .ui-notice {
+  min-height: calc(100vh - 2 * var(--titlebar-height) - 60px);
+}
+
+.offline-titles {
+  position: relative;
+  z-index: 1;
+  padding: 0 var(--page-margin) 40px;
+}
+
+.offline-titles-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.offline-titles-heading h2 {
+  flex: 1;
+}
+
+.offline-titles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}

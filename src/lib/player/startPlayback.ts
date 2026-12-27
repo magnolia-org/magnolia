@@ -1,6 +1,9 @@
 import { planQuickPlay, preparePlayback, prepareSavedPlayback } from "../api/backend";
 import { emitAppEvent } from "../app/events";
+import { connection } from "../offline/connection.svelte";
+import { nextDownload } from "../offline/nextDownload";
 import type { PlaybackPlan, WatchProgressEntry } from "../types/backend";
+import type { Download } from "../types/downloads";
 import type { PlaybackSource, PlaybackTarget, PlayerRequest } from "../types/player";
 import type { MediaItem } from "../types/tmdb";
 import { mediaTitle, mediaTypeOf } from "../utils/media";
@@ -24,6 +27,12 @@ export async function startPlayback(target: PlaybackTarget, source: PlaybackSour
 export async function quickPlay(item: MediaItem, progress: WatchProgressEntry | null) {
   const mediaType = mediaTypeOf(item);
   const media = { ...item, id: Number(item.id), media_type: mediaType };
+  if (connection.offline) {
+    const download = nextDownload(media.id, mediaType);
+    if (download) await playDownload(download);
+    else emitAppEvent("openMediaDetail", media);
+    return;
+  }
   try {
     const plan = await planQuickPlay(media.id, mediaType);
     if (plan) {
@@ -35,6 +44,16 @@ export async function quickPlay(item: MediaItem, progress: WatchProgressEntry | 
     console.warn("quick play failed, opening the title page instead:", error);
   }
   emitAppEvent("openMediaDetail", { ...media, autoPlay: true, resumeProgress: progress });
+}
+
+export function playDownload({ media_id, media_type: mediaType, media, season, episode }: Download) {
+  const isMovie = mediaType === "movie";
+  return playRemembered({
+    media: { ...media, id: media_id, media_type: mediaType },
+    mediaType,
+    season: isMovie ? null : season,
+    episode: isMovie ? null : episode,
+  });
 }
 
 /** plays the download or the saved source. the title page takes over when there is neither */

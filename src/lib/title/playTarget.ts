@@ -1,4 +1,6 @@
-import type { ResumeTarget } from "../types/backend";
+import { connection } from "../offline/connection.svelte";
+import { nextDownload } from "../offline/nextDownload";
+import type { ResumeTarget, WatchProgressEntry } from "../types/backend";
 import type { PlayFace } from "../ui/PlayButton.svelte";
 import { formatTime, formatTimeLeft } from "../utils/format";
 import { episodeCode } from "../utils/media";
@@ -25,19 +27,31 @@ export function resumeEpisode(resume: ResumeTarget | null): EpisodeTarget {
 /** what the main play button starts */
 export function mainTarget(title: TitleState): EpisodeTarget {
   if (title.mediaType === "movie") return MOVIE_TARGET;
+  const downloaded = connection.offline && nextDownload(title.media.id, title.mediaType);
+  if (downloaded) return { season: downloaded.season, episode: downloaded.episode };
   return title.watched ? FIRST_EPISODE : resumeEpisode(title.resume);
 }
 
 /** what the main play button says */
 export function mainFace(title: TitleState): PlayFace {
-  const isMovie = title.mediaType === "movie";
   const { season, episode } = mainTarget(title);
-  const place = isMovie ? "" : episodeCode(season, episodeNumberLabel(season, episode, title.groups));
-  if (title.watched) return { label: "Watch again", detail: isMovie ? "From the start" : place, icon: "ri-repeat-line" };
-
   const timestamp = title.resume?.timestamp ?? 0;
+  if (title.mediaType === "movie") return playFace(title.titleProgress, "", title.watched, timestamp);
+  const place = episodeCode(season, episodeNumberLabel(season, episode, title.groups));
+  const progress = title.episodeProgress(season, episode);
+  if (connection.offline) return playFace(progress, place);
+  return playFace(progress, place, title.watched, timestamp);
+}
+
+/** what a button says that plays a movie or an episode. `place` is the episode's, like "S1 E4" */
+export function playFace(
+  progress: WatchProgressEntry | undefined,
+  place: string,
+  watched = Boolean(progress?.watched),
+  timestamp = progress?.currentTimestamp ?? 0,
+): PlayFace {
+  if (watched) return { label: "Watch again", detail: place || "From the start", icon: "ri-repeat-line" };
   if (timestamp <= MIN_RESUME_SECONDS) return { label: "Play", detail: place };
-  const progress = isMovie ? title.titleProgress : title.episodeProgress(season, episode);
   const left = secondsLeft(progress);
   const position = left > 0 ? formatTimeLeft(left) : `from ${formatTime(timestamp)}`;
   return {

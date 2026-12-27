@@ -1,10 +1,12 @@
 <script lang="ts">
   import DownloadButton from "../downloads/DownloadButton.svelte";
   import { downloads } from "../downloads/downloadStore.svelte";
+  import { connection } from "../offline/connection.svelte";
   import ProgressRing from "../ui/ProgressRing.svelte";
   import EpisodeRow from "./EpisodeRow.svelte";
   import EpisodeRowSkeleton from "./EpisodeRowSkeleton.svelte";
   import { hasAired, matchesSearch, type ListedEpisode } from "./episodes";
+  import { mainTarget } from "./playTarget";
   import type { TitleState } from "./titleState.svelte";
   import "../../styles/title/seasons.css";
 
@@ -21,20 +23,24 @@
 
   const SKELETON_ROWS = 4;
 
-  const openSeason = $derived(
-    chosenSeason === undefined ? (title.resume?.season ?? title.seasonNumbers[0]) : chosenSeason,
-  );
+  const seasonNumbers = $derived(connection.offline ? [...title.playableBySeason.keys()] : title.seasonNumbers);
+  const openSeason = $derived.by(() => {
+    if (chosenSeason !== undefined) return chosenSeason;
+    const { season } = mainTarget(title);
+    return seasonNumbers.includes(season) ? season : seasonNumbers[0];
+  });
 
   const seasons = $derived(
-    title.seasonNumbers
+    seasonNumbers
       .map((number) => {
         const all = title.episodesBySeason.get(number) ?? [];
+        const playable = title.playableBySeason.get(number) ?? [];
         return {
           number,
           aired: all.filter(({ episode }) => hasAired(episode)),
           total: all.length,
           watched: all.filter((listed) => title.episodeProgress(number, listed.number)?.watched).length,
-          episodes: all.filter((listed) => matchesSearch(listed, query)),
+          episodes: playable.filter((listed) => matchesSearch(listed, query)),
         };
       })
       .filter((season) => !query || season.episodes.length > 0),
@@ -45,7 +51,9 @@
   }
 
   function isNext({ season, number }: ListedEpisode) {
-    return !title.watched && title.resume?.season === season && title.resume.episode === number;
+    if (title.watched || (!title.resume && !connection.offline)) return false;
+    const next = mainTarget(title);
+    return next.season === season && next.episode === number;
   }
 </script>
 
@@ -68,7 +76,7 @@
       {/if}
       <i class="ri-arrow-down-s-line" aria-hidden="true"></i>
     </button>
-    {#if season.aired.length > 0}
+    {#if season.aired.length > 0 && !connection.offline}
       <div class="season-download">
         <DownloadButton
           items={season.aired.map(downloadOf)}
@@ -99,5 +107,13 @@
     {/if}
   </section>
 {:else}
-  <p class="title-notice">No episodes match "{query}".</p>
+  {#if query}<p class="title-notice">No episodes match "{query}".</p>{/if}
 {/each}
+{#if connection.offline && !query && title.unreachableCount > 0}
+  <p class={["seasons-rest", { alone: seasons.length === 0 }]}>
+    <i class="ri-wifi-off-line" aria-hidden="true"></i>
+    {title.unreachableCount}
+    {seasons.length > 0 ? "more" : ""}
+    {title.unreachableCount === 1 ? "episode needs" : "episodes need"} a connection
+  </p>
+{/if}

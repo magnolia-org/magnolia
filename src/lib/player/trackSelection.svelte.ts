@@ -4,6 +4,7 @@ import {
   saveSubtitlePick, saveTrackPreference,
 } from "../api/backend";
 import { getEpisodeExternalIds, getMovieExternalIds, getTVExternalIds } from "../api/tmdb";
+import { connection } from "../offline/connection.svelte";
 import { settings } from "../stores/settingsStore.svelte";
 import type { OnlineSubtitle, SubtitlePick, TrackPreference } from "../types/backend";
 import type { MpvTrack, SyncStatus } from "../types/mpv";
@@ -280,6 +281,7 @@ export class TrackSelection {
   }
 
   async #searchExtensions({ automatic }: { automatic: boolean }): Promise<OnlineSubtitle[]> {
+    if (connection.offline) return [];
     this.#ids ??= findIds(this.#target);
     const [ids, pick] = await Promise.all([this.#ids, this.#pick, settings.loaded]);
     const { magnetLink, fileIndex } = this.#request;

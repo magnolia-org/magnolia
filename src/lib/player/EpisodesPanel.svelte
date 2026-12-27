@@ -57,7 +57,7 @@
           type="button"
           class={{ watched }}
           aria-current={playing}
-          disabled={!hasAired(episode)}
+          disabled={!guide.canPlay(listed)}
           onclick={() => !playing && player.playEpisode(season, number)}
           {@attach scrollIntoView(playing)}
         >

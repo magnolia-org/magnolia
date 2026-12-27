@@ -137,6 +137,19 @@
   margin-top: 26px;
 }
 
+.title-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.title-note i {
+  font-size: 17px;
+}
+
 /* sits right above the buttons, where the text fades out to make room */
 .title-status {
   position: absolute;

@@ -1,4 +1,4 @@
-import type { MediaDetails, MediaItem, MediaType, SeasonDetails } from "./tmdb";
+import type { ChosenLogo, MediaDetails, MediaItem, MediaType, SeasonDetails } from "./tmdb";
 
 /** a queued download is either downloading or waiting for its turn */
 export type DownloadState = "queued" | "paused" | "failed" | "done";
@@ -36,13 +36,11 @@ export interface DownloadRequest {
   mediaId: number;
   mediaType: MediaType;
   episodes: EpisodeToDownload[];
-  /** kept to show the title offline */
-  details: MediaDetails;
-  seasons: Record<number, SeasonDetails>;
-  artwork: { size: string; path: string }[];
 }
 
+/** what is kept to show a downloaded title offline */
 export interface SavedTitle {
   details: MediaDetails;
   seasons: Record<string, SeasonDetails>;
+  logo: ChosenLogo | null;
 }

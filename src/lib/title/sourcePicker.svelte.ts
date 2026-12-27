@@ -2,6 +2,7 @@ import { autoAssignFiles, getSavedSelection, getTorrentFiles, saveSelection } fr
 import { startTorrentSearch, type TorrentSearch } from "../api/torrentSearch";
 import { downloads } from "../downloads/downloadStore.svelte";
 import { requestDownload } from "../downloads/requestDownload";
+import { connection } from "../offline/connection.svelte";
 import { playRemembered, startPlayback } from "../player/startPlayback";
 import type { FileAssignment } from "../sources/fileMapping.svelte";
 import type { MediaFile } from "../types/backend";
@@ -70,6 +71,7 @@ export class SourcePicker {
       playRemembered(this.#playbackTarget(target));
       return;
     }
+    if (connection.offline) return;
     const saved = await this.#savedSelection(target);
     if (saved && !changeSource) {
       this.#startPlayback({ magnetLink: saved.magnet_link, fileIndex: saved.file_index, handleId: null });

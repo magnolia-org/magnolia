@@ -9,6 +9,7 @@ const DEFAULTS: Settings = {
   show_skip_prompts: true,
   autoplay_next_episode: true,
   hide_recommendations: false,
+  offline_mode: false,
   check_for_updates: true,
   hide_chapter_markers: false,
   subtitle_language: "",

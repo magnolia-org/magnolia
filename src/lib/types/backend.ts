@@ -64,6 +64,8 @@ export interface Settings {
   show_skip_prompts: boolean;
   autoplay_next_episode: boolean;
   hide_recommendations: boolean;
+  /** only show and play what is downloaded, and pause downloads */
+  offline_mode: boolean;
   check_for_updates: boolean;
   hide_chapter_markers: boolean;
   /** empty for none */

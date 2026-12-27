@@ -1,9 +1,11 @@
 <script lang="ts">
   import { getImageUrl } from "../api/tmdb";
+  import { connection } from "../offline/connection.svelte";
+  import { library } from "../offline/library.svelte";
   import type { MediaItem } from "../types/tmdb";
   import Score from "../ui/Score.svelte";
   import { fadeInImage } from "../utils/fadeInImage";
-  import { releaseYear } from "../utils/format";
+  import { plural, releaseYear } from "../utils/format";
   import { mediaTitle, mediaTypeOf } from "../utils/media";
   import "../../styles/search/search-row.css";
 
@@ -20,7 +22,12 @@
   let { title, id, recent, highlighted, onpoint, onopen }: Props = $props();
 
   const isMovie = $derived(mediaTypeOf(title) === "movie");
-  const facts = $derived([isMovie ? "Movie" : "Show", releaseYear(title)].filter(Boolean).join(", "));
+  const episodeCount = $derived(connection.offline && !isMovie ? library.find(title)?.episodeCount : undefined);
+  const facts = $derived(
+    [isMovie ? "Movie" : "Show", episodeCount ? plural(episodeCount, "episode") : releaseYear(title)]
+      .filter(Boolean)
+      .join(", "),
+  );
 </script>
 
 <!-- pointermove, as pointerenter also fires when the list scrolls under a resting pointer -->

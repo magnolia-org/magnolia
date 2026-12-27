@@ -29,14 +29,15 @@
     loading: PlaybackLoading | null;
     /** what is about to play, shown above the button. empty while nothing is */
     nowPlaying: string;
-    /** a line below it */
+    /** a line below the buttons, about why it can't be played */
     note?: string;
+    disabled?: boolean;
     onplay: () => void;
     onback: () => void;
     children?: Snippet;
   }
 
-  let { media, mediaType, ready, face, loading, nowPlaying, note, onplay, onback, children }: Props = $props();
+  let { media, mediaType, ready, face, loading, nowPlaying, note, disabled = false, onplay, onback, children }: Props = $props();
 
   const CHANGE_SOURCE_FACE: PlayFace = { label: "Choose another source", icon: "ri-search-line" };
 
@@ -107,6 +108,7 @@
       <PlayButton
         face={error ? CHANGE_SOURCE_FACE : face}
         loading={error ? null : loading}
+        disabled={disabled && !loading}
         onclick={handlePlay}
       />
       {#if loading && error}
@@ -115,13 +117,12 @@
         <div class="title-more-actions">{@render children?.()}</div>
       {/if}
     </div>
+    {#if note}<p class="title-note"><i class="ri-wifi-off-line" aria-hidden="true"></i>{note}</p>{/if}
 
     <div class={["title-status", { episode: loading?.episode }]} role="status">
       {nowPlaying}
       {#if error}
         <span class="warning"><i class="ri-error-warning-line" aria-hidden="true"></i>{error}</span>
-      {:else if note}
-        <span><i class="ri-external-link-line" aria-hidden="true"></i>{note}</span>
       {/if}
     </div>
   </div>

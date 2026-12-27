@@ -28,7 +28,7 @@
       "csp": {
         "default-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost https://api.themoviedb.org https://magnoliatmdb.wyziemagnolia.workers.dev",
-        "img-src": "'self' data: https://image.tmdb.org",
+        "img-src": "'self' data: saved-image: http://saved-image.localhost https://image.tmdb.org",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self' data:",
         "object-src": "'none'",

@@ -20,8 +20,8 @@ use crate::torrent::TorrentFile;
 use crate::tracking::EpisodeTorrent;
 use crate::watch_state::{episode_key, progress_key};
 use crate::Core;
-pub use offline::Artwork;
 use offline::OfflineTitles;
+pub use offline::{SavedImage, SavedTitle};
 use queue::DownloadQueue;
 use remote::RemoteDownload;
 
@@ -75,6 +75,10 @@ impl Download {
         self.state == DownloadState::Done
     }
 
+    fn title_id(&self) -> TitleId {
+        TitleId { media_id: self.media_id, media_type: self.media_type.clone() }
+    }
+
     fn folder(&self) -> String {
         progress_key(self.media_id, &self.media_type)
     }
@@ -117,10 +121,13 @@ pub struct DownloadRequest {
     pub media_id: u32,
     pub media_type: String,
     pub episodes: Vec<RequestedEpisode>,
-    /// the tmdb details and seasons, to open the title's page with
-    pub details: Value,
-    pub seasons: HashMap<u32, Value>,
-    pub artwork: Vec<Artwork>,
+}
+
+/// a movie or show on tmdb.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TitleId {
+    pub media_id: u32,
+    pub media_type: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -140,6 +147,8 @@ pub struct Downloads {
     status: watch::Sender<Vec<DownloadStatus>>,
     /// a video that isn't a torrent plays
     streams_elsewhere: AtomicBool,
+    /// there is no connection, or the user doesn't want to use it
+    offline: AtomicBool,
 }
 
 /// what is only known while a download runs.
@@ -164,6 +173,7 @@ impl Downloads {
             changed: Notify::new(),
             status: watch::Sender::default(),
             streams_elsewhere: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
         };
         downloads.publish();
         downloads
@@ -209,13 +219,59 @@ impl Downloads {
         self.wake();
     }
 
-    pub fn saved_title(&self, media_id: u32, media_type: &str) -> Option<Value> {
+    /// nothing downloads while offline. what was queued stays queued, and continues afterwards.
+    pub fn set_offline(&self, offline: bool) {
+        if self.offline.swap(offline, Ordering::Relaxed) == offline {
+            return;
+        }
+        // attempts that failed for want of a connection don't count
+        for live in self.live.lock().unwrap().values_mut() {
+            live.speed = runner::Speed::default();
+        }
+        self.wake();
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline.load(Ordering::Relaxed)
+    }
+
+    /// titles whose downloads can't be shown offline yet.
+    pub fn unsaved_titles(&self) -> Vec<TitleId> {
+        let is_unsaved = |downloads: &Vec<Download>| !self.titles.is_saved(&downloads[0].folder(), downloads);
+        self.by_title().into_values().filter(is_unsaved).map(|downloads| downloads[0].title_id()).collect()
+    }
+
+    /// keeps what the page needs to show a title offline, until its last download is deleted.
+    pub async fn save_title(&self, id: &TitleId, title: SavedTitle) -> std::io::Result<()> {
+        let folder = progress_key(id.media_id, &id.media_type);
+        self.titles.save(&folder, title, || self.by_title().contains_key(&folder)).await
+    }
+
+    /// gets the images of saved titles that aren't there yet, like after a lost connection.
+    pub async fn complete_pictures(&self) {
+        for (folder, downloads) in self.by_title() {
+            self.titles.complete_pictures(&folder, &downloads, || !self.is_offline()).await;
+        }
+    }
+
+    pub fn saved_title(&self, media_id: u32, media_type: &str) -> Option<SavedTitle> {
         self.titles.title(&progress_key(media_id, media_type))
     }
 
-    /// an image of a downloaded title as a data url.
-    pub fn saved_artwork(&self, file: &str) -> Option<String> {
-        self.titles.artwork(file)
+    /// an image of a downloaded title, by the name of its file on tmdb.
+    pub fn saved_image(&self, path: &str) -> Option<SavedImage> {
+        self.titles.image(path)
+    }
+
+    /// the downloads of each title, by its folder.
+    fn by_title(&self) -> HashMap<String, Vec<Download>> {
+        self.queue.read(|all| {
+            let mut titles: HashMap<String, Vec<Download>> = HashMap::new();
+            for download in all {
+                titles.entry(download.folder()).or_default().push(download.clone());
+            }
+            titles
+        })
     }
 
     /// has downloads slow down while a video streams that isn't a torrent.
@@ -250,6 +306,12 @@ impl Downloads {
     /// keeps how far everything got for the next start.
     pub fn save_progress(&self) {
         self.queue.save();
+    }
+
+    fn create_folder(&self, download: &Download) {
+        if let Err(e) = std::fs::create_dir_all(self.dir.join(download.folder())) {
+            log::error!("failed to create the folder of a download: {e}");
+        }
     }
 
     fn partial_file(&self, download: &Download) -> PathBuf {
@@ -306,7 +368,7 @@ async fn delete_file(path: Option<&Path>) {
 impl Core {
     /// downloads the episodes that have a torrent picked, and returns those that need one first.
     pub fn download(&self, request: DownloadRequest) -> Vec<RequestedEpisode> {
-        let DownloadRequest { media, media_id, media_type, episodes, details, seasons, artwork } = request;
+        let DownloadRequest { media, media_id, media_type, episodes } = request;
         let client = self.streaming_client().map(|client| client.id);
         let mut missing = Vec::new();
         let mut added = Vec::new();
@@ -340,7 +402,7 @@ impl Core {
             });
         }
         if !added.is_empty() {
-            self.downloads.titles.save(&progress_key(media_id, &media_type), details, seasons, artwork);
+            self.downloads.create_folder(&added[0]);
             self.downloads.queue.add(added);
             self.downloads.wake();
         }
@@ -368,6 +430,26 @@ mod tests {
         panic!("timed out: {what}");
     }
 
+    #[tokio::test]
+    async fn offline_downloads_wait_without_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(dir.path().to_path_buf()).await.unwrap());
+        core.downloads.set_offline(true);
+        tokio::spawn(core.clone().run_downloads());
+
+        // no extension is called that, so it fails as soon as it is tried
+        core.downloads.queue.add(vec![Download { client: Some("none".to_string()), ..queue::tests::episode(1) }]);
+        core.downloads.wake();
+        let attempts = || core.downloads.live.lock().unwrap().values().map(|live| live.speed.failed_attempts).sum::<u32>();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!((core.downloads.list()[0].active, attempts()), (false, 0));
+
+        core.downloads.set_offline(false);
+        wait_until("the first attempt", async || attempts() == 1).await;
+        assert_eq!(core.downloads.list()[0].state, DownloadState::Queued);
+        core.shut_down().await;
+    }
+
     async fn first_bytes(url: &str) -> Vec<u8> {
         let request = reqwest::Client::new().get(url).header("range", "bytes=0-999");
         request.send().await.unwrap().bytes().await.unwrap().to_vec()
@@ -388,7 +470,7 @@ mod tests {
         let mut download = queue::tests::episode(1);
         download.magnet_link = SINTEL.to_string();
         download.file_index = subtitles;
-        core.downloads.titles.save(&download.folder(), json!({}), HashMap::new(), vec![]);
+        core.downloads.create_folder(&download);
         core.downloads.queue.add(vec![download]);
         core.downloads.wake();
         wait_until("the download", async || core.downloads.list()[0].state != DownloadState::Queued).await;
@@ -447,9 +529,6 @@ mod tests {
             media_id: 45745,
             media_type: "movie".to_string(),
             episodes: vec![RequestedEpisode { season: 0, episode: 0, name: None }],
-            details: json!({ "id": 45745 }),
-            seasons: HashMap::new(),
-            artwork: vec![],
         };
         assert_eq!(core.download(request()).len(), 1, "nothing is picked yet");
         let torrent = EpisodeTorrent { magnet_link: SINTEL.to_string(), file_index };

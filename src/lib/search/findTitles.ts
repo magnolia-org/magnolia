@@ -1,4 +1,6 @@
 import { searchMulti } from "../api/tmdb";
+import { connection } from "../offline/connection.svelte";
+import { library } from "../offline/library.svelte";
 import type { MediaItem } from "../types/tmdb";
 
 export interface TitleMatches {
@@ -9,6 +11,7 @@ export interface TitleMatches {
 const MAX_SHORTER_QUERIES = 4;
 
 export async function findTitles(query: string, page = 1): Promise<TitleMatches> {
+  if (connection.offline) return { titles: library.search(query), totalPages: 1 };
   const response = await searchMulti(query, page);
   // tmdb describes its errors in a body without results
   if (!response.results) throw new Error(`no search results in the answer for "${query}"`);

@@ -1,26 +1,21 @@
-import type { MediaItem, MediaType, TitleLogo } from '../types/tmdb';
+import { connection } from '../offline/connection.svelte';
+import { readSavedTitle } from '../offline/savedTitles';
+import type { ChosenLogo, MediaItem, MediaType, TitleLogo } from '../types/tmdb';
 import { loadImage, readPixels } from '../utils/colorUtils';
-import { tmdbGet, getImageUrl, getCorsImageUrl } from './tmdb';
-
-export interface LogoImage {
-  url: string;
-  /** black lettering that has to be drawn white over the art */
-  invert: boolean;
-  /** how wide to draw it, in pixels */
-  width: number;
-}
+import { tmdbGet, getCorsImageUrl } from './tmdb';
 
 // logos look equally big when they cover the same area, however wide or square they are
 const LOGO_AREA = 7000;
 const MAX_LOGO_WIDTH = 200;
 const MAX_LOGO_HEIGHT = 68;
 
-function logoWidth(aspectRatio: number) {
+/** how wide to draw a logo, in pixels */
+export function logoWidth(aspectRatio: number) {
   return Math.round(Math.min(Math.sqrt(LOGO_AREA * aspectRatio), MAX_LOGO_WIDTH, MAX_LOGO_HEIGHT * aspectRatio));
 }
 
 // one lookup per title for the whole session, shared by every tile showing it
-const cache = new Map<string, Promise<LogoImage | null>>();
+const cache = new Map<string, Promise<ChosenLogo | null>>();
 
 // the best first. null is for logos without words, and newer anime often only have a japanese one
 const LANGUAGES = ['en', null, 'ja'];
@@ -50,12 +45,13 @@ async function isDarkLogo(path: string) {
   }
 }
 
-// resolves to { url, invert } or null when tmdb has no logo for the title in any of LANGUAGES
-export function getTitleLogo(item: MediaItem): Promise<LogoImage | null> {
+// resolves to null when tmdb has no logo for the title in any of LANGUAGES
+export function getTitleLogo(item: MediaItem): Promise<ChosenLogo | null> {
   const mediaType = item.media_type === 'movie' ? 'movie' : 'tv';
   const key = `${item.id}-${mediaType}`;
   const cached = cache.get(key);
   if (cached) return cached;
+  if (connection.offline) return readSavedTitle(item.id, mediaType).then((saved) => saved?.logo ?? null);
 
   const lookup = findTitleLogo(mediaType, item.id).catch(() => {
     // let a later tile try again
@@ -66,10 +62,10 @@ export function getTitleLogo(item: MediaItem): Promise<LogoImage | null> {
   return lookup;
 }
 
-async function findTitleLogo(mediaType: MediaType, id: number): Promise<LogoImage | null> {
+export async function findTitleLogo(mediaType: MediaType, id: number): Promise<ChosenLogo | null> {
   const images = await tmdbGet<{ logos?: TitleLogo[] }>(`${mediaType}/${id}/images`, { include_image_language: LANGUAGES.map(String).join(',') });
   const logo = pickLogo(images.logos);
-  const url = getImageUrl(logo?.file_path, 'w500');
-  if (!logo || !url) return null;
-  return { url, invert: await isDarkLogo(logo.file_path), width: logoWidth(logo.aspect_ratio) };
+  if (!logo) return null;
+  const { file_path, aspect_ratio } = logo;
+  return { file_path, aspect_ratio, invert: await isDarkLogo(file_path) };
 }

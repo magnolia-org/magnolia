@@ -144,6 +144,12 @@
   height: 189px;
 }
 
+.media-tile.wide.fluid {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
 .media-tile.wide .media-tile-text {
   padding: 70px 72px 16px 16px;
   opacity: 1;

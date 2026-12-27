@@ -2,6 +2,7 @@
   import { getImageUrl } from "../api/tmdb";
   import DownloadButton from "../downloads/DownloadButton.svelte";
   import { downloads } from "../downloads/downloadStore.svelte";
+  import { connection } from "../offline/connection.svelte";
   import Button from "../ui/Button.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import PlayButton from "../ui/PlayButton.svelte";
@@ -25,7 +26,9 @@
   let { title, listed, onselect, onplay, ondownload, onclose }: Props = $props();
 
   const episode = $derived(listed.episode);
-  const siblings = $derived(title.episodesBySeason.get(listed.season) ?? []);
+  const siblings = $derived(title.playableBySeason.get(listed.season) ?? []);
+  const lastNumber = $derived(title.episodesBySeason.get(listed.season)?.at(-1)?.numberLabel.split("-").at(-1));
+  const playable = $derived(!connection.offline || title.isDownloaded(listed));
   const position = $derived(siblings.findIndex((sibling) => sibling.number === listed.number));
   const previous = $derived(siblings[position - 1]);
   const next = $derived(siblings[position + 1]);
@@ -60,7 +63,7 @@
     {/if}
 
     <div class="episode-dialog-main">
-      <p class="episode-dialog-place">Season {listed.season}, episode {listed.numberLabel} of {siblings.at(-1)?.numberLabel.split("-").at(-1)}</p>
+      <p class="episode-dialog-place">Season {listed.season}, episode {listed.numberLabel} of {lastNumber}</p>
       <h2>{listed.name}</h2>
       <div class="episode-dialog-facts">
         <Score value={episode.vote_average} />
@@ -79,8 +82,10 @@
         {/if}
       </div>
       <div class="episode-dialog-actions">
-        <PlayButton face={episodeFace(title, listed)} onclick={() => onplay({ changeSource: false })} />
-        <Button size="large" icon="ri-refresh-line" onclick={() => onplay({ changeSource: true })}>Change source</Button>
+        <PlayButton face={episodeFace(title, listed)} disabled={!playable} onclick={() => onplay({ changeSource: false })} />
+        {#if !connection.offline}
+          <Button size="large" icon="ri-refresh-line" onclick={() => onplay({ changeSource: true })}>Change source</Button>
+        {/if}
         {#if hasAired(episode)}
           <DownloadButton
             items={[downloads.find(title.media.id, "tv", listed.season, listed.number)]}

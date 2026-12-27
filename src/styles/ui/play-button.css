@@ -36,7 +36,12 @@
   opacity: 1;
 }
 
-.play-button:active {
+.play-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.play-button:not(:disabled):active {
   transform: translateY(1px);
 }
 

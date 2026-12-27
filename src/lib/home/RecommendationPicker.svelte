@@ -1,13 +1,13 @@
 <script lang="ts">
   import { getImageUrl } from "../api/tmdb";
   import { mediaTitle } from "../utils/media";
-  import type { Recommendation } from "./recommendations";
+  import type { HeroPick } from "./heroDeck.svelte";
   import "../../styles/home/recommendation-picker.css";
 
   interface Props {
     /** starts the countdown over whenever it changes */
     shownKey: string;
-    next: Recommendation;
+    next: HeroPick;
     onprevious: () => void;
     onnext: () => void;
     onshuffle: () => void;

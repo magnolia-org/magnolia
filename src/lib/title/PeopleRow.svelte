@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getImageUrl } from "../api/tmdb";
   import { emitAppEvent } from "../app/events";
+  import { connection } from "../offline/connection.svelte";
   import Scroller from "../ui/Scroller.svelte";
   import { plural } from "../utils/format";
   import type { CreditedPerson } from "./credits";
@@ -19,7 +20,13 @@
     <h2>{heading}</h2>
     <Scroller>
       {#each people as person (person.id)}
-        <button type="button" class="person" title="See titles with {person.name}" onclick={() => openPerson(person)}>
+        <button
+          type="button"
+          class="person"
+          disabled={connection.offline}
+          title={connection.offline ? undefined : `See titles with ${person.name}`}
+          onclick={() => openPerson(person)}
+        >
           <span class="person-photo">
             {#if person.photo}
               <img src={getImageUrl(person.photo, "w185")} alt="" loading="lazy" decoding="async" {@attach fadeInImage} />

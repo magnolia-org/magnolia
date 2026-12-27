@@ -1,3 +1,4 @@
+import { connection } from "../offline/connection.svelte";
 import type { Download } from "../types/downloads";
 import { formatSpeed, formatTimeLeft } from "../utils/format";
 import { episodeCode } from "../utils/media";
@@ -20,7 +21,7 @@ export function describeDownloads({ unfinished: items, all }: DownloadGroup): st
   const [first] = items;
   if (!first) return "";
   const progress = describeProgress(items, all, false);
-  if (first.media_type === "movie") return progress;
+  if (first.media_type === "movie" || isWaitingForConnection(items)) return progress;
   const name = items.length > 1 ? `${items.length} to go` : episodeCode(first.season, first.episode);
   return `${name}, ${lowerFirst(progress)}`;
 }
@@ -37,12 +38,17 @@ export function describeProgress(items: Download[], all = items, withPercent = t
     const failed = items.find(({ state }) => state === "failed");
     return failed ? describeError(failed.error ?? "") : `Paused at ${percent(all)}`;
   }
+  if (isWaitingForConnection(items)) return "Waiting for a connection...";
   const active = running.filter((item) => item.active);
   if (active.length === 0) return "Waiting for its turn";
   const speed = active.reduce((sum, item) => sum + item.speed, 0);
   if (speed > 0) return [withPercent ? percent(all) : "", formatSpeed(speed), timeLeft(running, speed)].filter(Boolean).join(", ");
   if (active.every(({ peers }) => peers === 0)) return "Looking for peers";
   return active.some(({ size }) => size > 0) ? percent(all) : "Starting";
+}
+
+function isWaitingForConnection(items: Download[]): boolean {
+  return connection.offline && items.some(({ state }) => state === "queued");
 }
 
 /** empty until all sizes are known */

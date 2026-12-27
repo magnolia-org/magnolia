@@ -22,14 +22,20 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::updates::Updater::default())
         .manage(subtitle_sync::SubtitleSync::default())
+        .register_uri_scheme_protocol("saved-image", |app, request| {
+            commands::downloads::serve_saved_image(&app, request.uri().path())
+        })
         .setup(set_up)
         .invoke_handler(tauri::generate_handler![
+            commands::downloads::complete_saved_images,
             commands::downloads::get_downloads,
-            commands::downloads::get_saved_artwork,
             commands::downloads::get_saved_title,
+            commands::downloads::get_unsaved_titles,
             commands::downloads::pause_downloads,
             commands::downloads::remove_downloads,
             commands::downloads::resume_downloads,
+            commands::downloads::save_title,
+            commands::downloads::set_offline,
             commands::downloads::start_downloads,
             commands::extensions::install_extension_from_path,
             commands::extensions::install_extension_from_url,
