@@ -11,17 +11,17 @@ import { sizeLimit } from "./sizeLimit";
 const SAVED_SOURCE_LEEWAY = 1.25;
 
 interface RequestOptions {
-  /** a torrent the user just picked, which may be larger than the limit */
-  pickedMagnet?: string | null;
-  /** lists the episodes without a source too, for the user to pick one later */
-  listMissing?: boolean;
+  /** torrents the user just picked for this */
+  pickedMagnets?: string[];
+  /** nobody is there to pick, so sources saved for playing are used, and episodes without one are listed for later */
+  unattended?: boolean;
 }
 
-/** downloads what has a source already, and returns the episodes that need one picked first */
+/** downloads what a source was picked for, and returns the episodes that still need one */
 export async function requestDownload(
   title: TitleState,
   targets: EpisodeTarget[],
-  { pickedMagnet = null, listMissing = false }: RequestOptions = {},
+  { pickedMagnets = [], unattended = false }: RequestOptions = {},
 ): Promise<EpisodeTarget[]> {
   const { details, mediaType } = title;
   if (!details) return [];
@@ -30,8 +30,8 @@ export async function requestDownload(
     mediaId: title.media.id,
     mediaType,
     episodes: targets.map((target) => describe(title, target)),
-    pickedMagnet,
-    listMissing,
+    pickedMagnets,
+    unattended,
   });
   saveMissingTitles();
   return missing;

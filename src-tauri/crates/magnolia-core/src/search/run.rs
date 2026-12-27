@@ -5,11 +5,12 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use super::groups::{build_group_passes, WantedEpisodes};
 use super::passes::{build_anime_passes, build_passes, normalize_query, SearchPass};
 use super::ranking::{rank_result, RankContext};
 use super::release::normalize_name;
 use super::service::{Job, JobOutcome};
-use super::{looks_like_anime, SearchEvent, SearchJob, SearchResult, TorrentSearchRequest, TorrentSearchResponse};
+use super::{looks_like_anime, PassKind, SearchEvent, SearchJob, SearchResult, TorrentSearchRequest, TorrentSearchResponse};
 use crate::anime::{AnimeEpisode, ShowLayout, TmdbEpisode};
 use crate::dates::parse_ymd;
 use crate::extensions::manifest::ExtensionType;
@@ -39,6 +40,7 @@ struct Target {
     episode: Option<u32>,
     anime: Option<AnimeEpisode>,
     anime_layout: ShowLayout,
+    wanted: WantedEpisodes,
 }
 
 /// jobs that only run while the search has fewer results than `below`.
@@ -93,10 +95,15 @@ impl Core {
         let mut running = FuturesUnordered::new();
         running.extend(first_jobs.into_iter().map(|job| self.search.clone().run(job)));
         let mut cancelled = false;
+        let mut groups_searched = target.request.wanted.len() < 2;
         loop {
             if running.is_empty() {
                 let too_few = |stage: &Stage| results.by_key.len() < stage.below && !stage.jobs.is_empty();
-                let Some(stage) = stages.find(too_few) else { break };
+                let next = stages.find(too_few).or_else(|| {
+                    let is_first_time = !std::mem::replace(&mut groups_searched, true);
+                    is_first_time.then(|| self.group_stage(&target, &results)).filter(|stage| !stage.jobs.is_empty())
+                });
+                let Some(stage) = next else { break };
                 log::info!("search {search_id}: {}", stage.reason);
                 let jobs = infos(&stage.jobs);
                 emit(SearchEvent::JobsAdded { search_id, reason: stage.reason.to_string(), jobs });
@@ -172,6 +179,7 @@ impl Core {
             episode,
             anime: None,
             anime_layout: ShowLayout::default(),
+            wanted: WantedEpisodes::default(),
             request,
         };
         if let Some((anime, layout)) = self.find_anime_episode(&target).await {
@@ -179,6 +187,8 @@ impl Core {
             target.anime = Some(anime);
             target.anime_layout = layout;
         }
+        let numbering = target.request.tmdb_id.filter(|_| is_anime).and_then(|id| self.anime_db.numbering(id));
+        target.wanted = WantedEpisodes::new(&target.request.wanted, numbering.as_ref());
         target
     }
 
@@ -197,17 +207,7 @@ impl Core {
     }
 
     fn search_stages(&self, target: &Target) -> Vec<Stage> {
-        let trackers = self.extensions.enabled(ExtensionType::Tracker);
-        let chosen = target.request.trackers.clone().unwrap_or_else(|| self.settings.get().tracker_preference);
-        let is_auto = chosen.is_empty();
-        let (for_anime, general): (Vec<_>, Vec<_>) =
-            trackers.iter().cloned().partition(|tracker| tracker.manifest.is_anime == Some(true));
-        let selected = match (is_auto, target.is_anime) {
-            (true, true) => for_anime,
-            (true, false) => general.clone(),
-            (false, _) => trackers.into_iter().filter(|tracker| chosen.contains(&tracker.id)).collect(),
-        };
-
+        let (selected, fallback) = self.trackers_for(target);
         let mut stages =
             vec![Stage { jobs: target.jobs(&selected, &target.passes()), below: usize::MAX, reason: "" }];
         if target.is_movie && target.release_year().is_some() {
@@ -217,14 +217,41 @@ impl Core {
                 reason: "few results with the release year, searching the name alone",
             });
         }
-        if is_auto && target.is_anime {
+        if !fallback.is_empty() {
             stages.push(Stage {
-                jobs: target.jobs(&general, &target.general_passes()),
+                jobs: target.jobs(&fallback, &target.general_passes()),
                 below: MIN_ANIME_RESULTS,
                 reason: "few anime results, adding the general trackers",
             });
         }
         stages
+    }
+
+    /// looks for the episodes missing from groups that released some of them, on the trackers that
+    /// take any words. the others listed all they have for the show already.
+    fn group_stage(&self, target: &Target, results: &Results) -> Stage {
+        let passes = build_group_passes(results.by_key.values(), target.request.wanted.len());
+        let (mut trackers, _) = self.trackers_for(target);
+        trackers.retain(|tracker| tracker.manifest.supports_kind(PassKind::Episode));
+        let mut jobs = target.jobs(&trackers, &passes);
+        for job in &mut jobs {
+            job.search.title = job.search.query.clone();
+            // trackers would search for the names of the anime instead
+            job.search.anime = None;
+        }
+        Stage { jobs, below: usize::MAX, reason: "looking for more episodes from the same groups" }
+    }
+
+    /// the trackers to search first, and those to fall back to for an anime in auto mode.
+    fn trackers_for(&self, target: &Target) -> (Vec<LoadedExtension>, Vec<LoadedExtension>) {
+        let trackers = self.extensions.enabled(ExtensionType::Tracker);
+        let chosen = target.request.trackers.clone().unwrap_or_else(|| self.settings.get().tracker_preference);
+        if !chosen.is_empty() {
+            return (trackers.into_iter().filter(|tracker| chosen.contains(&tracker.id)).collect(), Vec::new());
+        }
+        let (for_anime, general): (Vec<_>, Vec<_>) =
+            trackers.into_iter().partition(|tracker| tracker.manifest.is_anime == Some(true));
+        if target.is_anime { (for_anime, general) } else { (general, Vec::new()) }
     }
 }
 
@@ -299,6 +326,7 @@ impl Target {
             alt_titles: self.anime.iter().flat_map(|anime| &anime.titles).map(|title| normalize_name(title)).collect(),
             anime: self.anime.clone(),
             anime_layout: self.anime_layout.clone(),
+            wanted: self.wanted.clone(),
         }
     }
 }

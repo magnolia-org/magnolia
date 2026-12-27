@@ -98,6 +98,14 @@ export function autoAssignFiles(
   return invoke<MediaFile | null>("auto_assign_torrent_files", { showId, mediaType, ...target, magnetLink, files });
 }
 
+/** remembers the torrent of each episode. returns how many of them have it */
+export function assignEpisodeTorrents(showId: number, mediaType: MediaType, releases: TorrentResult[]) {
+  const picks = releases.flatMap(({ wanted_episode, magnet_link }) =>
+    wanted_episode ? { ...wanted_episode, magnetLink: magnet_link } : [],
+  );
+  return invoke<number>("assign_episode_torrents", { showId, mediaType, picks });
+}
+
 export function getAllSelections(showId: number) {
   return invoke<TorrentSelections | null>("get_all_torrent_selections", { showId });
 }

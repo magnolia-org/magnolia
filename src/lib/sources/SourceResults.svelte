@@ -4,6 +4,7 @@
   import type { TitleState } from "../title/titleState.svelte";
   import type { TorrentResult } from "../types/search";
   import Button from "../ui/Button.svelte";
+  import { setHeading, type ReleaseSet } from "./releaseSets";
   import { bestMatch, groupByMatch, isPack, type SourceSection } from "./sourceList";
   import { sourceHeading } from "./sourceLabels";
   import SourceRow from "./SourceRow.svelte";
@@ -15,15 +16,18 @@
     results: TorrentResult[];
     /** those over the size limit */
     larger: TorrentResult[];
+    /** what is made up of single releases by one group */
+    sets: ReleaseSet[];
     /** puts the best result on show, which only makes sense while they are sorted by match */
     showBest: boolean;
     lastUsedTorrent: string;
     /** how many episodes the pick is to download, 0 when it is to play one */
     downloadCount: number;
     onselect: (result: TorrentResult) => void;
+    onselectset: (set: ReleaseSet) => void;
   }
 
-  let { title, target, results, larger, showBest, lastUsedTorrent, downloadCount, onselect }: Props = $props();
+  let { title, target, results, larger, sets, showBest, lastUsedTorrent, downloadCount, onselect, onselectset }: Props = $props();
 
   const FIRST_ROWS = 25;
   const MORE_ROWS = 50;
@@ -34,7 +38,7 @@
 
   const isMovie = $derived(title.mediaType === "movie");
   const backdrop = $derived((title.details ?? title.media).backdrop_path);
-  const sections = $derived(groupByMatch(results, larger, isMovie, downloadCount > 1));
+  const sections = $derived(groupByMatch(results, larger, sets, isMovie, downloadCount > 1));
   const best = $derived(showBest ? bestMatch(sections, downloadCount > 1) : undefined);
 
   /** only what is wanted gets downloaded from a pack, so its whole size says little */
@@ -56,16 +60,17 @@
 
 {#snippet row(result: TorrentResult)}
   {const isBest = $derived(result === best)}
+  {const set = $derived(sets.find(({ pack }) => pack === result))}
   <SourceRow
     {result}
     {isMovie}
-    heading={sourceHeading(result, title, target)}
+    heading={set ? setHeading(set, downloadCount) : sourceHeading(result, title, target)}
     best={isBest}
     lastUsed={result.title === lastUsedTorrent}
     downloading={downloadCount > 0}
-    episodeSize={episodeSize(result)}
+    episodeSize={set ? result.size_bytes : episodeSize(result)}
     art={isBest ? (backdrop ? [backdrop] : []) : pictures(result)}
-    onselect={() => onselect(result)}
+    onselect={() => (set ? onselectset(set) : onselect(result))}
   />
 {/snippet}
 

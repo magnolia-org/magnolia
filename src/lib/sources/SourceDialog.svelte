@@ -17,6 +17,7 @@
   import { episodeCode, mediaTitle } from "../utils/media";
   import OwnTorrent from "./OwnTorrent.svelte";
   import QueryField from "./QueryField.svelte";
+  import { releaseSets } from "./releaseSets";
   import {
     filterAndSort,
     hasEnglishSubtitles,
@@ -69,9 +70,8 @@
   });
   const animeNote = $derived(search.anime ? `Released as ${search.anime.title}, episode ${search.anime.episode}` : "");
 
-  const downloadNote = $derived(
-    picker.toDownload.length > 1 ? `${picker.toDownload.length} episodes need one, so a pack is the quickest` : "",
-  );
+  const wantedCount = $derived(picker.toDownload.length);
+  const downloadNote = $derived(wantedCount > 1 ? `${wantedCount} episodes need one` : "");
 
   const progress = $derived.by(() => {
     if (!search.running) return null;
@@ -87,8 +87,16 @@
   const usable = $derived(search.results.filter((result) => filters.showLowQuality || !result.low_quality));
   const larger = $derived(usable.filter((result) => isTooLarge(sizeOf(result), limit, result)));
   const fitting = $derived(usable.filter((result) => !larger.includes(result)));
+  /** every release small enough, those of other episodes too */
+  const affordable = $derived(
+    showLarger || limit === null ? usable : usable.filter(({ size_bytes: bytes }) => bytes <= limit),
+  );
+  const sets = $derived(releaseSets(filterAndSort(affordable, filters, sort), wantedCount));
   const nothingFits = $derived(
-    larger.length > 0 && !showLarger && fitting.every(({ match_kind: kind }) => kind === "mismatch"),
+    larger.length > 0 &&
+      !showLarger &&
+      fitting.every(({ match_kind: kind }) => kind === "mismatch") &&
+      releaseSets(affordable, wantedCount).length === 0,
   );
 
   // the filters count what they would show, without what stays hidden
@@ -176,7 +184,7 @@
 {#snippet loadingFiles()}
   <p class="source-picked">
     <i class="ri-loader-4-line" aria-hidden="true"></i>
-    <span>Getting the file list of {picker.selecting?.title}</span>
+    <span>Getting the files of {picker.selecting?.title}</span>
   </p>
   <Button onclick={() => picker.cancelSelection()}>Cancel</Button>
 {/snippet}
@@ -238,10 +246,12 @@
         {target}
         results={shown}
         larger={shownLarger}
+        {sets}
         showBest={sort === "best" && !search.running}
         lastUsedTorrent={picker.lastUsedTorrent}
-        downloadCount={picker.toDownload.length}
+        downloadCount={wantedCount}
         onselect={(result) => picker.selectTorrent(result)}
+        onselectset={(set) => picker.selectSet(set)}
       />
     {/if}
     {#if larger.length > 0 && !nothingFits}

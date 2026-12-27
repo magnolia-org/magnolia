@@ -1,7 +1,7 @@
 //! torrents, the ones saved for a title, and planning what to play.
 
 use magnolia_core::files::MediaFile;
-use magnolia_core::playback::{PlaybackPlan, PlaybackRequest, TorrentFiles};
+use magnolia_core::playback::{EpisodePick, PlaybackPlan, PlaybackRequest, TorrentFiles};
 use magnolia_core::torrent::{StreamStats, StreamStatus};
 use magnolia_core::tracking::{EpisodeTorrent, Selection, ShowTorrents};
 use serde::Serialize;
@@ -111,6 +111,17 @@ pub async fn get_torrent_files(
     media_type: Option<String>,
 ) -> Result<TorrentFiles, String> {
     core.torrent_files(&magnet_link, season, episode, media_type).await
+}
+
+/// remembers a torrent for each episode. returns how many of them have the episode.
+#[tauri::command]
+pub async fn assign_episode_torrents(
+    core: CoreState<'_>,
+    show_id: u32,
+    media_type: String,
+    picks: Vec<EpisodePick>,
+) -> Result<usize, String> {
+    Ok(core.assign_episode_torrents(show_id, &media_type, picks).await)
 }
 
 #[tauri::command]

@@ -42,10 +42,13 @@ export interface DownloadRequest {
   mediaId: number;
   mediaType: MediaType;
   episodes: EpisodeToDownload[];
-  /** a torrent just picked for this, which may be larger than the limit */
-  pickedMagnet: string | null;
-  /** lists the episodes without a torrent too, for the user to pick one later */
-  listMissing: boolean;
+  /** torrents just picked for this. the ones episodes play from are not used otherwise */
+  pickedMagnets: string[];
+  /**
+   * nobody is there to pick, so torrents that are small enough are used again, and episodes without one are listed
+   * for later
+   */
+  unattended: boolean;
 }
 
 /** what is kept to show a downloaded title offline */

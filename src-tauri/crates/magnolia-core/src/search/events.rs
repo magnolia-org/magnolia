@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::{PassKind, SearchResult};
+use super::{EpisodeId, PassKind, SearchResult};
 use crate::anime::AnimeEpisode;
 
 /// a torrent search for one movie or episode.
@@ -41,6 +41,9 @@ pub struct TorrentSearchRequest {
     /// "yyyy-mm-dd", for anime numbering
     #[serde(default)]
     pub episode_air_date: Option<String>,
+    /// every episode that is to be downloaded, empty when one is to be played
+    #[serde(default)]
+    pub wanted: Vec<EpisodeId>,
 }
 
 /// one tracker running one query.

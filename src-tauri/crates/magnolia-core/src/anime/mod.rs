@@ -18,7 +18,7 @@ use anilist::{fetch_entries, AnimeEntry};
 pub use layout::ShowLayout;
 pub use list::AnimeList;
 use numbering::{map_episode, number_show};
-pub use numbering::{AnimeEpisode, MappedEpisode, ShowNumbering, TmdbEpisode, TmdbEpisodeDate};
+pub use numbering::{AnimeEpisode, MappedEpisode, ShowNumbering, SplitSeasons, TmdbEpisode, TmdbEpisodeDate};
 
 /// shows still airing get new episodes and dates, finished ones don't.
 const AIRING_TTL: i64 = DAY;
@@ -102,17 +102,18 @@ impl Core {
         let saved = self.anime_db.numbering(tmdb_id);
         let mut counts = saved.as_ref().map(|n| n.season_counts()).unwrap_or_default();
         counts.extend(tmdb.season_episode_counts.iter().filter(|(s, _)| **s >= 1));
+        let split_seasons = saved.as_ref().map(|n| n.split_seasons()).unwrap_or_default();
         let episode = saved
             .and_then(|n| n.get(tmdb.season, tmdb.episode).cloned())
             .map(|m| m.anime)
             .or_else(|| map_episode(&entries, tmdb))?;
-        Some((episode, ShowLayout::new(&entries, counts)))
+        Some((episode, ShowLayout::new(&entries, counts).with_split_seasons(split_seasons)))
     }
 
     /// the layout of an anime whose numbering was saved, for picking files out of a pack.
     pub async fn anime_layout(&self, tmdb_id: u32, numbering: &ShowNumbering) -> Option<ShowLayout> {
         let entries = self.anime_entries(tmdb_id).await?;
-        Some(ShowLayout::new(&entries, numbering.season_counts()))
+        Some(ShowLayout::new(&entries, numbering.season_counts()).with_split_seasons(numbering.split_seasons()))
     }
 
     /// the tmdb episodes that air as one with this one (split anime episodes share a file

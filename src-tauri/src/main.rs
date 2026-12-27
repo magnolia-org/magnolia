@@ -93,6 +93,7 @@ fn main() {
             commands::subtitles::remove_subtitle_pack_episode,
             commands::subtitles::start_subtitle_sync,
             commands::subtitles::stop_subtitle_sync,
+            commands::torrents::assign_episode_torrents,
             commands::torrents::auto_assign_torrent_files,
             commands::torrents::get_all_torrent_selections,
             commands::torrents::get_saved_selection,

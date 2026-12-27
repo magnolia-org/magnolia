@@ -1,6 +1,7 @@
 //! searching trackers for something to play.
 
 mod events;
+mod groups;
 pub mod magnet;
 mod passes;
 pub mod ranking;
@@ -10,6 +11,7 @@ mod run;
 mod service;
 
 pub use events::{SearchEvent, SearchJob, TorrentSearchRequest, TorrentSearchResponse};
+pub use groups::{EpisodeId, WantedEpisodes};
 pub use passes::PassKind;
 pub use ranking::MatchKind;
 pub use release::{normalize_name, parse_release, ReleaseInfo, Scope, Subtitles};

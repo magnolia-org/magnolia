@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::groups::EpisodeId;
 use super::magnet;
 use super::ranking::MatchKind;
 use super::release::ReleaseInfo;
@@ -35,6 +36,9 @@ pub struct SearchResult {
     // ranking, filled in by `ranking::rank_result`
     #[serde(default)]
     pub match_kind: MatchKind,
+    /// which of the episodes to download this holds, when it is a single episode
+    #[serde(default)]
+    pub wanted_episode: Option<EpisodeId>,
     #[serde(default)]
     pub matches_episode: bool,
     #[serde(default)]

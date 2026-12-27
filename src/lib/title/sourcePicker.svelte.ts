@@ -1,10 +1,11 @@
-import { autoAssignFiles, getSavedSelection, getTorrentFiles, saveSelection } from "../api/backend";
+import { assignEpisodeTorrents, autoAssignFiles, getSavedSelection, getTorrentFiles, saveSelection } from "../api/backend";
 import { startTorrentSearch, type TorrentSearch } from "../api/torrentSearch";
 import { downloads } from "../downloads/downloadStore.svelte";
 import { requestDownload } from "../downloads/requestDownload";
 import { connection } from "../offline/connection.svelte";
 import { playRemembered, startPlayback } from "../player/startPlayback";
 import type { FileAssignment } from "../sources/fileMapping.svelte";
+import type { ReleaseSet } from "../sources/releaseSets";
 import type { MediaFile } from "../types/backend";
 import type { PlaybackSource, PlaybackTarget } from "../types/player";
 import type { SearchSnapshot, TorrentResult, TorrentSearchRequest } from "../types/search";
@@ -48,7 +49,7 @@ export class SourcePicker {
   fileDialog = $state.raw<FileDialog | null>(null);
   error = $state.raw<PickerError | null>(null);
   target = $state.raw<EpisodeTarget | null>(null);
-  /** the picked torrent while its files load */
+  /** the picked torrent, or set of them, while the files load */
   selecting = $state.raw<TorrentResult | null>(null);
   /** what the episode played from until now */
   lastUsedTorrent = $state("");
@@ -81,10 +82,10 @@ export class SourcePicker {
     await this.#openSearch();
   }
 
-  /** downloads what has a saved source that isn't too large, then lets the user pick one for what is left */
-  async download(targets: EpisodeTarget[], pickedMagnet: string | null = null) {
+  /** downloads what the picked torrents hold, then lets the user pick one for what is left */
+  async download(targets: EpisodeTarget[], pickedMagnets: string[] = []) {
     try {
-      this.toDownload = await requestDownload(this.#title, targets, { pickedMagnet });
+      this.toDownload = await requestDownload(this.#title, targets, { pickedMagnets });
     } catch (error) {
       this.#fail("Couldn't download", "The download couldn't be started.", error);
       return;
@@ -92,7 +93,8 @@ export class SourcePicker {
     const [next] = this.toDownload;
     if (!next) return;
     this.target = next;
-    this.lastUsedTorrent = "";
+    const saved = await this.#savedSelection(next);
+    this.lastUsedTorrent = saved ? magnetName(saved.magnet_link) : "";
     await this.#openSearch();
   }
 
@@ -142,6 +144,27 @@ export class SourcePicker {
     }
   }
 
+  /** downloads each episode from its own torrent. those that couldn't be found are asked for again */
+  async selectSet({ pack, releases }: ReleaseSet) {
+    this.#stopSearch();
+    this.selecting = pack;
+    const { media, mediaType } = this.#title;
+    try {
+      const found = await assignEpisodeTorrents(media.id, mediaType, releases);
+      if (this.selecting !== pack) return;
+      if (found === 0) {
+        this.#fail("Couldn't load torrents", "None of the file lists arrived. Try again or pick a different source.");
+        return;
+      }
+      this.search = null;
+      await this.download(this.toDownload, releases.map((release) => release.magnet_link));
+    } catch (error) {
+      if (this.selecting === pack) this.#fail("Couldn't load torrents", "The episodes couldn't be assigned.", error);
+    } finally {
+      if (this.selecting === pack) this.selecting = null;
+    }
+  }
+
   /** back to the list of torrents */
   cancelSelection() {
     this.selecting = null;
@@ -177,7 +200,7 @@ export class SourcePicker {
 
   /** a pick often covers several episodes, so all that are wanted are asked for again */
   #use(source: PlaybackSource) {
-    if (this.toDownload.length > 0) this.download(this.toDownload, source.magnetLink);
+    if (this.toDownload.length > 0) this.download(this.toDownload, [source.magnetLink]);
     else this.#startPlayback(source);
   }
 
@@ -253,6 +276,7 @@ export class SourcePicker {
       originalLanguage: details.original_language ?? null,
       seasonEpisodeCounts: this.#seasonEpisodeCounts(),
       episodeAirDate: episode?.air_date ?? null,
+      wanted: this.toDownload,
       ...options,
     };
   }

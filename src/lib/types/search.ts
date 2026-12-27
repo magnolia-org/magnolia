@@ -1,3 +1,4 @@
+import type { EpisodeTarget } from "../title/playTarget";
 import type { MediaType } from "./tmdb";
 
 /** what a release name says about its content */
@@ -49,6 +50,8 @@ export interface TorrentResult extends ReleaseInfo {
   /** how it relates to the wanted movie or episode. a pack is a batch that holds the episode */
   match_kind: "exact" | "pack" | "unknown" | "mismatch";
   relevance: number;
+  /** which of the episodes to download this holds, when it is a single episode */
+  wanted_episode: EpisodeTarget | null;
 }
 
 export interface TorrentSearchRequest {
@@ -67,6 +70,8 @@ export interface TorrentSearchRequest {
   originalLanguage: string | null;
   seasonEpisodeCounts: Record<number, number>;
   episodeAirDate: string | null;
+  /** every episode that is to be downloaded, empty when one is to be played */
+  wanted: EpisodeTarget[];
 }
 
 export interface TorrentSearchResponse {

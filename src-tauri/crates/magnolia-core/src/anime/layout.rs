@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::anilist::{is_latin, series, AnimeEntry};
-use crate::search::release::normalize_name;
+use super::numbering::SplitSeasons;
+use crate::search::release::{normalize_name, ReleaseInfo};
 
 /// words that say nothing about which entry a release is ("part", "hen", "the").
 const FILLER_WORDS: &[&str] = &[
@@ -30,6 +31,7 @@ pub struct ShowLayout {
     pub entries: Vec<EntryLayout>,
     /// episode counts of tmdb's regular seasons
     pub season_counts: HashMap<u32, u32>,
+    pub split_seasons: SplitSeasons,
 }
 
 /// the lowercase words of a release name, tags in square brackets left out. some groups
@@ -80,7 +82,24 @@ impl ShowLayout {
             layout.push(EntryLayout { offset, episodes: entry.episodes, words });
             offset += entry.episodes.unwrap_or(0);
         }
-        Self { entries: layout, season_counts }
+        Self { entries: layout, season_counts, split_seasons: SplitSeasons::default() }
+    }
+
+    pub fn with_split_seasons(mut self, split_seasons: SplitSeasons) -> Self {
+        self.split_seasons = split_seasons;
+        self
+    }
+
+    /// the layout to read the files of one torrent with. they all count tmdb's parts when the last
+    /// one is closer to how many of those there are than to what aired, as a lone special isn't.
+    pub fn for_files(mut self, files: &[ReleaseInfo]) -> Self {
+        self.split_seasons.retain(|season, parts| {
+            let numbers = files.iter().filter(|file| file.season == Some(*season)).filter_map(|file| file.episode);
+            let last = numbers.max().unwrap_or_default();
+            let aired = parts.values().max().copied().unwrap_or_default();
+            last * 2 <= aired + parts.len() as u32
+        });
+        self
     }
 
     /// the entry a release name names, by the most of its own words; the first entry when
@@ -133,15 +152,22 @@ impl ShowLayout {
         self.season_counts.get(&season).is_some_and(|n| episode >= 1 && episode <= *n)
     }
 
-    /// the entry a tmdb episode falls in, counting episodes from the first season.
-    pub fn entry_of_tmdb(&self, season: u32, episode: u32) -> usize {
-        let before: u32 = self
-            .season_counts
-            .iter()
-            .filter(|(s, _)| **s >= 1 && **s < season)
-            .map(|(_, n)| *n)
-            .sum();
-        let absolute = before + episode;
+    /// tmdb's episode as releases number it, which count what aired.
+    pub fn aired_number(&self, season: u32, episode: u32) -> u32 {
+        self.split_seasons.get(&season).and_then(|parts| parts.get(&episode)).copied().unwrap_or(episode)
+    }
+
+    /// how many episodes of a season aired, however many parts tmdb splits them into.
+    fn aired_count(&self, season: u32) -> u32 {
+        let split = self.split_seasons.get(&season).and_then(|parts| parts.values().max());
+        split.or_else(|| self.season_counts.get(&season)).copied().unwrap_or_default()
+    }
+
+    /// the entry that episode `number` of a tmdb season falls in, as a release numbers it.
+    pub fn entry_of_tmdb(&self, season: u32, number: u32) -> usize {
+        let before: u32 =
+            self.season_counts.keys().filter(|s| (1..season).contains(*s)).map(|s| self.aired_count(*s)).sum();
+        let absolute = before + number;
         self.entries.iter().rposition(|e| e.offset < absolute).unwrap_or(0)
     }
 }

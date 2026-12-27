@@ -5,6 +5,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
+use super::groups::{EpisodeId, WantedEpisodes};
 use super::release::{normalize_name, release_name, ReleaseInfo, Scope, Subtitles};
 use crate::anime::{AnimeEpisode, ShowLayout};
 use super::SearchResult;
@@ -25,6 +26,7 @@ pub struct RankContext {
     pub anime: Option<AnimeEpisode>,
     /// how the anime's entries and tmdb seasons line up
     pub anime_layout: ShowLayout,
+    pub wanted: WantedEpisodes,
 }
 
 /// how a result relates to the requested movie or episode.
@@ -155,7 +157,10 @@ pub fn anime_match(info: &ReleaseInfo, title: &str, anime: &AnimeEpisode, tmdb: 
             let last = info.episode_end.filter(|e| *e >= first).unwrap_or(first);
             let kind = if info.scope == Scope::Episode { MatchKind::Exact } else { MatchKind::Pack };
             match read_numbering(info.season, first, last, named, layout) {
-                Numbering::Tmdb(s) => holds(s == tmdb.0 && (first..=last).contains(&tmdb.1), kind),
+                Numbering::Tmdb(s) => {
+                    let number = layout.aired_number(s, tmdb.1);
+                    holds(s == tmdb.0 && (first..=last).contains(&number), kind)
+                }
                 Numbering::From(offset) => {
                     holds((offset + first..=offset + last).contains(&anime.absolute_episode), kind)
                 }
@@ -186,6 +191,21 @@ pub fn anime_match(info: &ReleaseInfo, title: &str, anime: &AnimeEpisode, tmdb: 
         Scope::Complete => MatchKind::Pack,
         Scope::Unknown if named != 0 && named == wanted => MatchKind::Pack,
         Scope::Unknown => MatchKind::Unknown,
+    }
+}
+
+/// the episode to download that a single release holds.
+fn wanted_episode(result: &SearchResult, ctx: &RankContext) -> Option<EpisodeId> {
+    let info = &result.release;
+    let episode = info.episode.filter(|_| info.scope == Scope::Episode && !ctx.wanted.is_empty())?;
+    if ctx.anime.is_none() {
+        return ctx.wanted.in_season(info.season.unwrap_or(1), episode).filter(|_| result.title_score >= 0.5);
+    }
+    let layout = &ctx.anime_layout;
+    let named = entry_named_by(info, &result.title, layout);
+    match read_numbering(info.season, episode, episode, named, layout) {
+        Numbering::Tmdb(season) => ctx.wanted.in_season(season, episode),
+        Numbering::From(offset) => ctx.wanted.absolute(offset + episode),
     }
 }
 
@@ -283,6 +303,7 @@ pub fn rank_result(r: &mut SearchResult, ctx: &RankContext) {
     if !ctx.is_anime && r.title_score < 0.5 && matches!(r.match_kind, MatchKind::Exact | MatchKind::Pack) {
         r.match_kind = MatchKind::Unknown;
     }
+    r.wanted_episode = wanted_episode(r, ctx);
     r.matches_episode = !ctx.is_movie && matches!(r.match_kind, MatchKind::Exact | MatchKind::Pack);
     r.has_release_year = ctx.is_movie && r.match_kind == MatchKind::Exact;
 
@@ -562,6 +583,7 @@ mod tests {
                     crate::anime::layout::EntryLayout { offset: 28, episodes: Some(10), words: vec!["2nd".into()] },
                 ],
                 season_counts: std::collections::HashMap::from([(1, 38)]),
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -608,6 +630,7 @@ mod tests {
         ShowLayout {
             entries: vec![entry(0, &[]), entry(12, &["2", "2nd"])],
             season_counts: std::collections::HashMap::from([(1, 24)]),
+            ..Default::default()
         }
     }
 
@@ -629,6 +652,51 @@ mod tests {
             anime_match(&parse_release(name), name, &anime, (1, *episode), &layout) == MatchKind::Exact
         };
         (1..=24).filter(holds).collect()
+    }
+
+    /// six parts on tmdb for the three episodes that aired.
+    fn split_layout() -> ShowLayout {
+        ShowLayout {
+            entries: vec![crate::anime::layout::EntryLayout { offset: 0, episodes: Some(3), words: vec![] }],
+            season_counts: std::collections::HashMap::from([(1, 6)]),
+            split_seasons: std::collections::HashMap::from([(1, (1..=6).map(|part: u32| (part, part.div_ceil(2))).collect())]),
+        }
+    }
+
+    /// the parts that a file holds.
+    fn parts_in(name: &str, layout: &ShowLayout) -> Vec<u32> {
+        let holds = |part: &u32| {
+            let aired = part.div_ceil(2);
+            let anime = AnimeEpisode {
+                anilist_id: 1,
+                title: String::new(),
+                franchise_title: String::new(),
+                titles: vec![],
+                season: 1,
+                episode: aired,
+                absolute_episode: aired,
+                episodes: Some(3),
+            };
+            let kind = anime_match(&parse_release(name), name, &anime, (1, *part), layout);
+            matches!(kind, MatchKind::Exact | MatchKind::Pack)
+        };
+        (1..=6).filter(holds).collect()
+    }
+
+    #[test]
+    fn episodes_that_tmdb_splits_are_numbered_as_they_aired() {
+        let layout = split_layout();
+        assert_eq!(parts_in("Show S01E02 1080p WEB-DL", &layout), [3, 4]);
+        assert_eq!(parts_in("[Group] Show - 02 [1080p]", &layout), [3, 4]);
+        assert_eq!(parts_in("Show S01E01-E02 1080p", &layout), [1, 2, 3, 4]);
+        // a special that follows the last one
+        assert!(parts_in("Show S01E04 1080p", &layout).is_empty());
+
+        let files = |last| (1..=last).map(|n| parse_release(&format!("Show S01E{n:02}.mkv"))).collect::<Vec<_>>();
+        let by_parts = split_layout().for_files(&files(6));
+        assert_eq!(parts_in("Show S01E02.mkv", &by_parts), [2]);
+        let as_aired = split_layout().for_files(&files(4));
+        assert_eq!(parts_in("Show S01E02.mkv", &as_aired), [3, 4]);
     }
 
     #[test]

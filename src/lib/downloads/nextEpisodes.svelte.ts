@@ -49,7 +49,7 @@ async function downloadAfter({ id, media, media_id, season, episode }: Download)
     .slice(0, settings.values.keep_next_episodes);
   const isNew = (target: EpisodeTarget) => !downloads.find(media_id, "tv", target.season, target.episode);
   const wanted = targets.filter(isNew);
-  if (wanted.length > 0) await requestDownload(title, wanted, { listMissing: true });
+  if (wanted.length > 0) await requestDownload(title, wanted, { unattended: true });
   await forgetNextEpisodes([id]);
 }
 

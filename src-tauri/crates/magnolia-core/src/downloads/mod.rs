@@ -136,11 +136,13 @@ pub struct DownloadRequest {
     pub media_id: u32,
     pub media_type: String,
     pub episodes: Vec<RequestedEpisode>,
-    /// a torrent the user just picked for this, which may be larger than the limit
-    pub picked_magnet: Option<String>,
-    /// lists the episodes without a torrent too, for the user to pick one later
+    /// torrents the user just picked for this. the ones episodes play from are not used otherwise
     #[serde(default)]
-    pub list_missing: bool,
+    pub picked_magnets: Vec<String>,
+    /// nobody is there to pick. torrents the episodes play from are used if they are small enough,
+    /// and episodes without one are listed for the user to pick one later
+    #[serde(default)]
+    pub unattended: bool,
 }
 
 /// a movie or show on tmdb.
@@ -415,10 +417,9 @@ async fn delete_file(path: Option<&Path>) {
 }
 
 impl Core {
-    /// downloads the episodes that have a torrent picked, and returns those that need one first,
-    /// or a smaller one.
+    /// downloads the episodes that have a torrent picked for it, and returns those that need one first.
     pub fn download(&self, request: DownloadRequest) -> Vec<RequestedEpisode> {
-        let DownloadRequest { media, media_id, media_type, episodes, picked_magnet, list_missing } = request;
+        let DownloadRequest { media, media_id, media_type, episodes, picked_magnets, unattended } = request;
         let client = self.streaming_client().map(|client| client.id);
         let mut missing = Vec::new();
         let mut added = Vec::new();
@@ -430,14 +431,14 @@ impl Core {
             };
             let id = download_id(media_id, &media_type, season, episode);
             let is_wanted = |file: &EpisodeTorrent| {
-                requested.fits(file)
-                    || picked_magnet.as_ref() == Some(&file.magnet_link)
+                (unattended && requested.fits(file))
+                    || picked_magnets.contains(&file.magnet_link)
                     || self.downloads.find(&id).is_some_and(|known| known.is_under_way())
             };
             let picked = self.selections.get(media_id, season, episode).filter(is_wanted);
             if picked.is_none() {
                 missing.push(requested.clone());
-                if !list_missing {
+                if !unattended {
                     continue;
                 }
             }
@@ -515,7 +516,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sources_over_the_size_limit_are_asked_about() {
+    async fn torrents_are_only_reused_unattended_and_within_the_limit() {
         let dir = tempfile::tempdir().unwrap();
         let core = Core::new(dir.path().to_path_buf()).await.unwrap();
         let pick = |episode, size| {
@@ -525,24 +526,26 @@ mod tests {
         pick(1, Some(100));
         pick(2, Some(101));
         pick(3, None);
-        let missing = |max_size, picked_magnet: Option<&str>| {
+        let missing = |max_size, picked_magnet: Option<&str>, unattended| {
             let episodes = (1..=3).map(|episode| RequestedEpisode { season: 1, episode, name: None, max_size });
             let request = DownloadRequest {
                 media: json!({ "id": 9, "name": "Show" }),
                 media_id: 9,
                 media_type: "tv".to_string(),
                 episodes: episodes.collect(),
-                picked_magnet: picked_magnet.map(str::to_string),
-                list_missing: false,
+                picked_magnets: picked_magnet.map(str::to_string).into_iter().collect(),
+                unattended,
             };
             core.download(request).iter().map(|requested| requested.episode).collect::<Vec<_>>()
         };
 
-        assert_eq!(missing(Some(100), None), [2, 3]);
-        assert_eq!(missing(Some(100), Some("another")), [2, 3]);
-        assert_eq!(missing(Some(100), Some("pack")), [0; 0]);
+        assert_eq!(missing(None, None, false), [1, 2, 3]);
+        assert_eq!(missing(None, Some("another"), false), [1, 2, 3]);
+        assert!(core.downloads.list().is_empty());
+        assert_eq!(missing(Some(100), None, true), [2, 3]);
+        assert_eq!(missing(Some(100), Some("pack"), false), [0; 0]);
         // they are downloading by now, so there is nothing to ask
-        assert_eq!(missing(Some(1), None), [0; 0]);
+        assert_eq!(missing(Some(1), None, false), [0; 0]);
         core.shut_down().await;
     }
 
@@ -578,17 +581,17 @@ mod tests {
     async fn episodes_without_a_source_are_listed_until_one_is_picked() {
         let dir = tempfile::tempdir().unwrap();
         let core = Core::new(dir.path().to_path_buf()).await.unwrap();
-        let request = |list_missing| DownloadRequest {
+        let request = |picked: &str, unattended| DownloadRequest {
             media: json!({ "id": 9, "name": "Show" }),
             media_id: 9,
             media_type: "tv".to_string(),
             episodes: vec![RequestedEpisode { season: 1, episode: 1, name: None, max_size: None }],
-            picked_magnet: None,
-            list_missing,
+            picked_magnets: vec![picked.to_string()],
+            unattended,
         };
         let states = || core.downloads.list().iter().map(|status| status.state).collect::<Vec<_>>();
-        assert_eq!((core.download(request(false)).len(), states().len()), (1, 0));
-        assert_eq!((core.download(request(true)).len(), states()), (1, vec![DownloadState::Unsourced]));
+        assert_eq!((core.download(request("", false)).len(), states().len()), (1, 0));
+        assert_eq!((core.download(request("", true)).len(), states()), (1, vec![DownloadState::Unsourced]));
 
         // there is nothing to resume or to play
         core.downloads.resume(&[queue::tests::episode(1).id]);
@@ -598,7 +601,7 @@ mod tests {
 
         let torrent = EpisodeTorrent { magnet_link: SINTEL.to_string(), file_index: 0, size: None };
         core.selections.save(9, [Selection { season: 1, episode: 1, torrent }]);
-        assert!(core.download(request(false)).is_empty());
+        assert!(core.download(request(SINTEL, false)).is_empty());
         assert_eq!(states(), [DownloadState::Queued]);
         core.shut_down().await;
     }
@@ -682,8 +685,8 @@ mod tests {
             media_id: 45745,
             media_type: "movie".to_string(),
             episodes: vec![RequestedEpisode { season: 0, episode: 0, name: None, max_size: None }],
-            picked_magnet: None,
-            list_missing: false,
+            picked_magnets: Vec::new(),
+            unattended: false,
         };
         assert_eq!(core.download(request()).len(), 1, "nothing is picked yet");
         let torrent = EpisodeTorrent { magnet_link: SINTEL.to_string(), file_index, size: None };

@@ -256,7 +256,7 @@ fn patterns() -> &'static Patterns {
         trailing_junk: re(
             r"(?i)(?:\s*[\[(][^\])]*[\])]|\.(?:mkv|mp4|avi|m4v|ts)|\s+(?:EZTV|TGx|RARBG|ettv|eztv\.re))+\s*$",
         ),
-        trailing_group: re(r"(?:-|\s-\s)([A-Za-z][A-Za-z0-9]{1,19})$"),
+        trailing_group: re(r"(?:-|\s-\s)((?:[A-Za-z0-9]+-)?(?i:raws)|[A-Za-z][A-Za-z0-9]{1,19})$"),
         year: re(r"\b(19[2-9]\d|20[0-4]\d)\b"),
         editions: vec![
             (re(r"(?i)\bExtended(?:[\s.](?:Cut|Edition))?\b"), "Extended"),
@@ -273,7 +273,7 @@ fn patterns() -> &'static Patterns {
         ],
         repack: re(r"(?i)\b(?:REPACK\d?|PROPER|RERIP)\b|\dv[2-9]\b"),
         name_marker: re(
-            r"(?i)\bS\d{1,2}(?:[\s.]?E\d{1,4})?\b|\b\d{1,2}x\d{2,3}\b|\bSeasons?[\s.]*\d|\b\d{1,2}(?:st|nd|rd|th)[\s.]+Season|\b(?:19[2-9]\d|20[0-4]\d)\b|\b\d{3,4}[pi]\b|\b(?:4K|UHD)\b|\bComplete\b|\s-\s\d{1,4}\b|[\[(【]|\b(?:BluRay|WEB[\s.-]?DL|WEBRip|HDTV|BDRip|DVDRip|x26[45]|HEVC|REPACK|PROPER)\b",
+            r"(?i)\bS\d{1,2}(?:[\s.]?E\d{1,4})?(?:v\d)?\b|\b\d{1,2}x\d{2,3}\b|\bSeasons?[\s.]*\d|\b\d{1,2}(?:st|nd|rd|th)[\s.]+Season|\b(?:19[2-9]\d|20[0-4]\d)\b|\b\d{3,4}[pi]\b|\b(?:4K|UHD)\b|\bComplete\b|\s-\s\d{1,4}(?:v\d)?\b|[\[(【]|\b(?:BluRay|WEB[\s.-]?DL|WEBRip|HDTV|BDRip|DVDRip|x26[45]|HEVC|REPACK|PROPER)\b",
         ),
     })
 }
@@ -805,6 +805,8 @@ mod tests {
 
         assert_eq!(parse_release("Movie 2020 1080p WEB-DL HC").subtitles, Some(Subtitles::Hardcoded));
         assert!(parse_release("Movie 2020 HDRip x264").hdr.is_empty());
+        let r = parse_release("Show S01E07 1080p WEB H.265 E-AC-3 -Tsundere-Raws (AMZN)");
+        assert_eq!(r.group.as_deref(), Some("Tsundere-Raws"));
     }
 
     #[test]

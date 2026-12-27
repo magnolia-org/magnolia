@@ -1,4 +1,5 @@
 import type { Resolution, TorrentResult } from "../types/search";
+import type { ReleaseSet } from "./releaseSets";
 
 export type SortId = "best" | "seeds" | "newest" | "largest" | "smallest";
 export type ResolutionFilter = Resolution | "all";
@@ -11,7 +12,7 @@ export interface SourceFilters {
 }
 
 export interface SourceSection {
-  id: "exact" | "pack" | "unknown" | "larger" | "mismatch";
+  id: "exact" | "pack" | "set" | "unknown" | "larger" | "mismatch";
   title: string;
   items: TorrentResult[];
 }
@@ -69,11 +70,12 @@ export function filterAndSort(results: TorrentResult[], filters: SourceFilters, 
 
 /**
  * groups sorted results by how well they fit, best group first. packs go first when several episodes are wanted.
- * `larger` are those over the size limit
+ * `larger` are those over the size limit, `sets` hold several episodes in single releases
  */
 export function groupByMatch(
   results: TorrentResult[],
   larger: TorrentResult[],
+  sets: ReleaseSet[],
   isMovie: boolean,
   wantsSeveral: boolean,
 ): SourceSection[] {
@@ -82,11 +84,15 @@ export function groupByMatch(
     title,
     items: results.filter((result) => (result.match_kind ?? "unknown") === id),
   });
-  const matches = [section("pack", "Packs with this episode"), section("exact", isMovie ? "Movie" : "Single episodes")];
+  const packs = section("pack", "Packs with this episode");
+  const singles = section("exact", isMovie ? "Movie" : "Single episodes");
   // the backend ranks packs against single copies, so the group with its favorite comes first
-  if (!wantsSeveral) matches.sort((a, b) => topRelevance(b) - topRelevance(a));
+  const packsFirst = wantsSeveral || topRelevance(packs) >= topRelevance(singles);
+  const groupSets = { id: "set" as const, title: "Each episode from the same group", items: sets.map(({ pack }) => pack) };
   return [
-    ...matches,
+    packsFirst ? packs : singles,
+    groupSets,
+    packsFirst ? singles : packs,
     section("unknown", "Other results"),
     { id: "larger" as const, title: "Larger ones", items: larger },
     section("mismatch", isMovie ? "Probably not this movie" : "Other episodes and seasons"),
@@ -94,14 +100,14 @@ export function groupByMatch(
 }
 
 /**
- * the one to recommend, if anything fits. when several episodes are wanted a pack saves picking each of them,
- * so it wins over better single episodes, but only a solid one
+ * the one to recommend, if anything fits. when several episodes are wanted a pack or a set saves picking each
+ * of them, so it wins over better single episodes, but only a solid one
  */
 export function bestMatch(sections: SourceSection[], wantsSeveral: boolean): TorrentResult | undefined {
   const itemsOf = (id: SourceSection["id"]) => sections.find((section) => section.id === id)?.items ?? [];
   const packs = itemsOf("pack");
   const solidPack = wantsSeveral ? mostRelevant(packs.filter(isSolid)) : undefined;
-  return solidPack ?? mostRelevant([...packs, ...itemsOf("exact")]) ?? mostRelevant(itemsOf("unknown"));
+  return solidPack ?? itemsOf("set").find(isSolid) ?? mostRelevant([...packs, ...itemsOf("exact")]) ?? mostRelevant(itemsOf("unknown"));
 }
 
 /** enough seeders to arrive in good time, and a known picture quality */
@@ -110,7 +116,7 @@ function isSolid({ seeds, resolution }: TorrentResult): boolean {
 }
 
 function mostRelevant(results: TorrentResult[]): TorrentResult | undefined {
-  return results.toSorted(SORTERS.best)[0];
+  return [...results].sort(SORTERS.best)[0];
 }
 
 function topRelevance({ items }: SourceSection): number {

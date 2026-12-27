@@ -1,7 +1,7 @@
 //! placing tmdb episodes in anilist's numbering.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::anilist::{is_latin, series, AnimeEntry};
 use crate::dates::{parse_ymd, DAY};
@@ -157,6 +157,10 @@ pub struct ShowNumbering {
     pub episodes: Vec<MappedEpisode>,
 }
 
+/// the seasons where tmdb splits most episodes into parts, and the number each part's episode has when
+/// it counts as one, which is how releases number them.
+pub type SplitSeasons = HashMap<u32, BTreeMap<u32, u32>>;
+
 impl ShowNumbering {
     /// episode counts of tmdb's regular seasons, as far as the numbering has seen them.
     pub fn season_counts(&self) -> HashMap<u32, u32> {
@@ -183,6 +187,26 @@ impl ShowNumbering {
             .filter(|m| m.anime.anilist_id == this.anime.anilist_id && m.anime.episode == this.anime.episode)
             .map(|m| (m.season, m.episode))
             .collect()
+    }
+
+    pub fn split_seasons(&self) -> SplitSeasons {
+        let mut seasons: HashMap<u32, BTreeMap<u32, u32>> = HashMap::new();
+        for mapped in &self.episodes {
+            seasons.entry(mapped.season).or_default().insert(mapped.episode, mapped.anime.absolute_episode);
+        }
+        seasons.retain(|_, season| {
+            let parts = season.len() as u32;
+            let first = season.keys().next().copied().unwrap_or(1);
+            let mut previous = None;
+            let mut aired = 0;
+            for number in season.values_mut() {
+                aired += u32::from(previous.replace(*number) != Some(*number));
+                *number = first + aired - 1;
+            }
+            // a few that share a number are a double episode or a wrong date, not parts
+            parts * 2 >= aired * 3
+        });
+        seasons
     }
 
     /// every group of two or more tmdb episodes that air as one.
@@ -347,6 +371,34 @@ pub(crate) mod tests {
 
     pub(crate) fn jojo_counts() -> HashMap<u32, u32> {
         HashMap::from([(1, 26), (2, 48), (3, 39), (4, 39), (5, 38)])
+    }
+
+    #[test]
+    fn only_seasons_made_of_parts_are_split() {
+        let show = |first: u32, aired: &[u32]| ShowNumbering {
+            episodes: (first..)
+                .zip(aired)
+                .map(|(episode, &aired)| MappedEpisode {
+                    season: 1,
+                    episode,
+                    anime: AnimeEpisode {
+                        anilist_id: 1,
+                        title: String::new(),
+                        franchise_title: String::new(),
+                        titles: vec![],
+                        season: 1,
+                        episode: aired,
+                        absolute_episode: aired,
+                        episodes: None,
+                    },
+                })
+                .collect(),
+        };
+        let numbers = |numbering: ShowNumbering| numbering.split_seasons().remove(&1).map(|s| s.into_values().collect());
+        assert_eq!(numbers(show(1, &[1, 2, 2, 3, 3, 3])), Some(vec![1, 2, 2, 3, 3, 3]));
+        assert_eq!(numbers(show(1, &[1, 2, 3, 4])), None);
+        // one piece has two that share a number, in a season that starts at 1089
+        assert_eq!(numbers(show(1089, &[1089, 1090, 1091, 1091, 1093])), None);
     }
 
     #[test]

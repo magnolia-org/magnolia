@@ -1,5 +1,6 @@
 //! deciding what to play, from which torrent file, and where to start.
 
+use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 
 use crate::downloads::{download_id, Download, DownloadState};
@@ -35,6 +36,18 @@ pub struct PlaybackRequest {
     #[serde(default)]
     pub handle_id: Option<usize>,
 }
+
+/// the torrent picked for one episode.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpisodePick {
+    pub season: u32,
+    pub episode: u32,
+    pub magnet_link: String,
+}
+
+/// how many torrents are looked up at the same time when each episode has its own.
+const TORRENTS_AT_ONCE: usize = 4;
 
 /// everything the player needs to start.
 #[derive(Debug, Clone, Serialize)]
@@ -132,6 +145,10 @@ impl Core {
             {
                 return Some(matched);
             }
+            if numbering.split_seasons().contains_key(&season) {
+                // the file with this number holds another episode, as releases don't count the parts
+                return None;
+            }
         }
 
         let matched = videos.get(files::find_episode_file(&videos, season, episode)?)?.clone();
@@ -151,6 +168,20 @@ impl Core {
         Some(matched)
     }
 
+    /// finds and remembers the file of each episode in the torrent picked for it. returns how many
+    /// were found.
+    pub async fn assign_episode_torrents(&self, show_id: u32, media_type: &str, picks: Vec<EpisodePick>) -> usize {
+        let assign = |pick: EpisodePick| async move {
+            let EpisodePick { season, episode, magnet_link } = pick;
+            let media = Some(media_type.to_string());
+            let torrent = self.torrent_files(&magnet_link, Some(season), Some(episode), media).await;
+            let files = torrent.inspect_err(|e| log::warn!("no files for s{season}e{episode}: {e}")).ok()?.files;
+            self.auto_assign_files(show_id, media_type, season, episode, &magnet_link, &files).await
+        };
+        let assigned = stream::iter(picks).map(assign).buffer_unordered(TORRENTS_AT_ONCE);
+        assigned.filter(|file| std::future::ready(file.is_some())).count().await
+    }
+
     /// `auto_assign_files` in anilist's numbering: a file named "- 13" holds every tmdb
     /// episode mapped to anilist episode 13. none when no file matches the requested one.
     async fn auto_assign_anime_files(
@@ -163,8 +194,8 @@ impl Core {
         numbering: &crate::anime::ShowNumbering,
     ) -> Option<MediaFile> {
         let wanted = numbering.get(season, episode)?;
-        let layout = self.anime_layout(show_id, numbering).await.unwrap_or_default();
         let releases: Vec<_> = videos.iter().map(|f| parse_release(&f.name)).collect();
+        let layout = self.anime_layout(show_id, numbering).await.unwrap_or_default().for_files(&releases);
         let holds = |i: usize, m: &crate::anime::MappedEpisode| {
             let file = &videos[i];
             ranking::anime_match(&releases[i], &file.name, &m.anime, (m.season, m.episode), &layout)
